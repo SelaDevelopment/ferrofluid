@@ -2611,7 +2611,7 @@ index 26ec77f96724cfd24d5a5ba2aa37e322f2896c3b..4d9ee9ff619098aec68008497fe6aa1b
              op::SPAWNER => {
                  let dim = self.world_dim(world).ok_or(-1)?;
 diff --git a/crates/magnetite/src/lib.rs b/crates/magnetite/src/lib.rs
-index d6404341f24390158c778d4b08c18309aa58d3a8..680dda28934fe840950ce5b19fc600c3cbe5017f 100644
+index 70dc891111ed5d8d1385f4aa1fa9e661769db596..ba39287ce5f876e2292972d5f875d8394c2b4322 100644
 --- a/crates/magnetite/src/lib.rs
 +++ b/crates/magnetite/src/lib.rs
 @@ -45,6 +45,8 @@ mod entities;
@@ -2623,7 +2623,7 @@ index d6404341f24390158c778d4b08c18309aa58d3a8..680dda28934fe840950ce5b19fc600c3
  mod fetch_profile;
  mod fireballs;
  mod fish_bucket;
-@@ -309,6 +311,7 @@ impl Handle {
+@@ -310,6 +312,7 @@ impl Handle {
          if let Some(t) = self.thread.take() {
              let _ = t.join();
          }
@@ -2631,7 +2631,7 @@ index d6404341f24390158c778d4b08c18309aa58d3a8..680dda28934fe840950ce5b19fc600c3
          class_archive::stop();
          self.runtime.shutdown_timeout(WORKER_GRACE);
      }
-@@ -415,6 +418,7 @@ pub fn eula_agreed(dir: &std::path::Path) -> bool {
+@@ -416,6 +419,7 @@ pub fn eula_agreed(dir: &std::path::Path) -> bool {
  /// Starts networking and the tick thread.
  pub fn start(mut config: Config) -> anyhow::Result<Handle> {
      storage::check_world(&config)?;

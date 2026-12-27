@@ -1,0 +1,97 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Rishon <33988129+Rishon@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 19:36:37 +0200
+Subject: [PATCH] Call the server Ferrofluid
+
+
+diff --git a/crates/magnetite-command/src/updates.rs b/crates/magnetite-command/src/updates.rs
+index a078734e14978788701b522d51c88d8829f902d8..f1ff364ccb3618e466a256370458d8c1f94e3323 100644
+--- a/crates/magnetite-command/src/updates.rs
++++ b/crates/magnetite-command/src/updates.rs
+@@ -88,7 +88,7 @@ pub fn status_of(own: Option<u32>, updates: &Updates) -> (Standing, String) {
+         n => format!("You are {n} builds behind. Build {build} is out and this is build {own}."),
+     };
+     if let Some(newer) = minecraft {
+-        line += &format!(" Magnetite for Minecraft {newer} is out too.");
++        line += &format!(" Ferrofluid for Minecraft {newer} is out too.");
+     }
+     let standing = if (behind > 0 && !ready) || minecraft.is_some() {
+         Standing::Behind
+diff --git a/crates/magnetite-command/src/vanilla.rs b/crates/magnetite-command/src/vanilla.rs
+index 2545040f8e27cedae6c9c46ee34262e8c84bc5e3..4ff98dbc034c5c9c55fe883da4f3961b39933b6d 100644
+--- a/crates/magnetite-command/src/vanilla.rs
++++ b/crates/magnetite-command/src/vanilla.rs
+@@ -736,7 +736,7 @@ fn version(c: &mut Ctx) -> Result<i32, CommandError> {
+             ],
+         ),
+         tr("commands.version.stable.yes", vec![]),
+-        text(format!("server = Magnetite {}", crate::server_version())),
++        text(format!("server = Ferrofluid {}", crate::server_version())),
+     ];
+     for l in lines {
+         c.send(l);
+diff --git a/crates/magnetite-net/src/session.rs b/crates/magnetite-net/src/session.rs
+index 16243fb4341ecc38e8277b0ef49371e78fd4f8f5..ffc2fcb5e8dc2f3b652657732196c8b2bf3a6344 100644
+--- a/crates/magnetite-net/src/session.rs
++++ b/crates/magnetite-net/src/session.rs
+@@ -636,7 +636,7 @@ async fn status_loop(
+                     motd: net.live.motd().0.to_json().to_string(),
+                     online: net.status.online() as i32,
+                     max: net.live.max_players() as i32,
+-                    version: format!("Magnetite {VERSION_NAME}"),
++                    version: format!("Ferrofluid {VERSION_NAME}"),
+                     protocol: PROTOCOL_VERSION,
+                     favicon: net.config.icon.clone().unwrap_or_default(),
+                     contact: net.config.status_contact.clone(),
+diff --git a/crates/magnetite/src/lib.rs b/crates/magnetite/src/lib.rs
+index ba39287ce5f876e2292972d5f875d8394c2b4322..8b292e04256daa937d6d049c6dd684033d173bdb 100644
+--- a/crates/magnetite/src/lib.rs
++++ b/crates/magnetite/src/lib.rs
+@@ -391,7 +391,7 @@ pub fn start_watchdog(handle: &Handle, max_tick_ms: i64, dir: &std::path::Path)
+ 
+ /// Prints the vanilla ready line that panels watch for.
+ pub fn log_ready(addr: SocketAddr, since: std::time::Instant) {
+-    tracing::info!("Magnetite listening on {addr}");
++    tracing::info!("Ferrofluid listening on {addr}");
+     tracing::info!(
+         "Done ({:.3}s)! For help, type \"help\"",
+         since.elapsed().as_secs_f64()
+diff --git a/crates/magnetite/src/logs.rs b/crates/magnetite/src/logs.rs
+index fdb4de293e2be55c11f7681d4fbd9dc6a6857af6..acb146a55b0d526e3c0791a98c8d15d84562fd5d 100644
+--- a/crates/magnetite/src/logs.rs
++++ b/crates/magnetite/src/logs.rs
+@@ -554,7 +554,7 @@ impl CrashReport {
+                 ("Operating System".into(), os),
+                 (
+                     "Server Software".into(),
+-                    format!("Magnetite {}", magnetite_command::server_version()),
++                    format!("Ferrofluid {}", magnetite_command::server_version()),
+                 ),
+                 ("CPUs".into(), cpus.to_string()),
+                 (
+diff --git a/crates/magnetite/src/management/methods.rs b/crates/magnetite/src/management/methods.rs
+index 153661756566a00466561cecdcc927694d26a506..0666bf11ac06952080d7c1ea410efef6c29fd60f 100644
+--- a/crates/magnetite/src/management/methods.rs
++++ b/crates/magnetite/src/management/methods.rs
+@@ -829,7 +829,7 @@ fn players_json(list: impl Iterator<Item = Value>) -> Value {
+ /// The server version as the status ping reports it.
+ pub(crate) fn version_json() -> Value {
+     json!({
+-        "name": format!("Magnetite {}", magnetite_protocol::VERSION_NAME),
++        "name": format!("Ferrofluid {}", magnetite_protocol::VERSION_NAME),
+         "protocol": magnetite_protocol::PROTOCOL_VERSION,
+     })
+ }
+diff --git a/crates/magnetite/src/new_build.rs b/crates/magnetite/src/new_build.rs
+index cacad7a7e825f37e2527e97ee22aac6498a9201e..a52bcccce84776de439c552fb2076a710264d2d7 100644
+--- a/crates/magnetite/src/new_build.rs
++++ b/crates/magnetite/src/new_build.rs
+@@ -40,7 +40,7 @@ pub(crate) fn clean_up(own: &Path) {
+ 
+ /// Downloads a build and puts it in the place of the given file.
+ pub(crate) async fn install(build: u32, assets: &[Asset], own: PathBuf) -> Result<()> {
+-    let name = format!("magnetite-{VERSION_NAME}-build.{build}-{PLATFORM}.zip");
++    let name = format!("ferrofluid-{VERSION_NAME}-build.{build}-{PLATFORM}.zip");
+     let asset = assets
+         .iter()
+         .find(|a| a.name == name)

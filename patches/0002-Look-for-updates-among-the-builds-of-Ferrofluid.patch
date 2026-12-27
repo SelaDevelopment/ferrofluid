@@ -6,7 +6,7 @@ Subject: [PATCH] Look for updates among the builds of Ferrofluid
 A fork that follows the builds of Magnetite would be told to replace itself with it.
 
 diff --git a/crates/magnetite-command/src/updates.rs b/crates/magnetite-command/src/updates.rs
-index be5ce638d9895c829a1d7b71890e4ab3e9073fa7..f578627c9799e4566a29e33eb955f5bb36df4abf 100644
+index 3ab9ebc0bf7b7fabaf111548ff8a406a5820243c..a078734e14978788701b522d51c88d8829f902d8 100644
 --- a/crates/magnetite-command/src/updates.rs
 +++ b/crates/magnetite-command/src/updates.rs
 @@ -4,7 +4,7 @@ use magnetite_data::version::VERSION_NAME;
@@ -19,10 +19,10 @@ index be5ce638d9895c829a1d7b71890e4ab3e9073fa7..f578627c9799e4566a29e33eb955f5bb
  /// The answer of the last look for newer builds.
  #[derive(Debug, Clone, Default, PartialEq, Eq)]
 diff --git a/crates/magnetite/src/updates.rs b/crates/magnetite/src/updates.rs
-index 3fc9c41d8cfce204a595da20818f446e321fa523..87a4978331fab5d2f18965188671d4107d088517 100644
+index 99fef7a1d4b0d1111469366c43f5b584b9e31f44..d42f7ce2a4e509e67af66f08e66f9c067249096d 100644
 --- a/crates/magnetite/src/updates.rs
 +++ b/crates/magnetite/src/updates.rs
-@@ -7,7 +7,7 @@ use serde::Deserialize;
+@@ -9,7 +9,7 @@ use std::path::PathBuf;
  use std::time::Duration;
  
  const RELEASES: &str =
