@@ -1,0 +1,258 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Rishon <33988129+Rishon@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 23:13:56 +0200
+Subject: [PATCH] Go to a loaded world with the ferro command
+
+
+diff --git a/crates/magnetite-command/src/complete.rs b/crates/magnetite-command/src/complete.rs
+index 289682c1ff915e7218d2f27959f2b6e745324545..efccd327c1554bcad98164b30068e5b2e37f43b6 100644
+--- a/crates/magnetite-command/src/complete.rs
++++ b/crates/magnetite-command/src/complete.rs
+@@ -126,7 +126,7 @@ pub fn full_id_of(id: &str) -> String {
+ }
+ 
+ // Full id with the default namespace.
+-fn full_id(id: &str) -> std::borrow::Cow<'_, str> {
++pub(crate) fn full_id(id: &str) -> std::borrow::Cow<'_, str> {
+     if id.contains(':') {
+         id.into()
+     } else {
+diff --git a/crates/magnetite-command/src/ferro.rs b/crates/magnetite-command/src/ferro.rs
+index 9d32804700bc15018200c868da12b4f05f03f039..f7a7c82355984531058101314bb6b5145a814b4e 100644
+--- a/crates/magnetite-command/src/ferro.rs
++++ b/crates/magnetite-command/src/ferro.rs
+@@ -1,5 +1,6 @@
+ // The ferro command for the stored worlds of Ferrofluid.
+ 
++use crate::complete::full_id;
+ use crate::dispatch::{CommandError, Ctx};
+ use crate::tree::Tree;
+ use magnetite_protocol::types::command::{
+@@ -12,10 +13,11 @@ pub(crate) const NAME: &str = "ferro";
+ pub(crate) const NEEDS: (u8, &str) = (4, "ferrofluid.command.ferro");
+ 
+ // Every action with its arguments.
+-const ACTIONS: [(&str, &[&str]); 9] = [
++const ACTIONS: [(&str, &[&str]); 10] = [
+     ("list", &[]),
+     ("create", &["name", "type"]),
+     ("load", &["world"]),
++    ("tp", &["world"]),
+     ("instance", &["template", "name"]),
+     ("unload", &["world"]),
+     ("copy", &["world", "name"]),
+@@ -65,9 +67,37 @@ pub(crate) fn add(tree: &mut Tree) {
+     tree.nodes[root].children.push(own as i32);
+ }
+ 
++// Takes the player to the spawn of a loaded world.
++fn go(c: &mut Ctx) -> Result<i32, CommandError> {
++    let id = c.player()?.id;
++    let world = c.arg("world").unwrap_or_default();
++    let dim = full_id(world).into_owned();
++    let fail = |text: String| CommandError::from(Component::text(text));
++    let known = c.server.dimensions().contains(&dim);
++    let Some((pos, rot)) = known.then(|| c.server.arrival(id, &dim)).flatten() else {
++        return Err(fail(format!(
++            "{world} is not loaded, load a stored world with /ferro load"
++        )));
++    };
++    if c.server.dimension_of(id) == dim {
++        c.server.teleport(id, pos, Some(rot));
++    } else {
++        c.server.teleport_to_dimension(id, &dim, pos, Some(rot));
++        // Plugins can keep a player where they are.
++        if c.server.dimension_of(id) != dim {
++            return Err(fail(format!("You were kept from going to {world}")));
++        }
++    }
++    c.ok(Component::text(format!("Teleported to {world}")), false);
++    Ok(1)
++}
++
+ /// Runs the command. The answer comes later because the storage may be far away.
+ pub(crate) fn ferro(c: &mut Ctx) -> Result<i32, CommandError> {
+     let action = c.lits().get(1).copied().unwrap_or_default();
++    if action == "tp" {
++        return go(c);
++    }
+     let args = ACTIONS
+         .iter()
+         .find(|a| a.0 == action)
+diff --git a/crates/magnetite-command/src/providers.rs b/crates/magnetite-command/src/providers.rs
+index 32f5792d32d6503b1e94f92e871e6dec2533a864..dc8d29fddc7b3ff24529f1b0646934568a5ca910 100644
+--- a/crates/magnetite-command/src/providers.rs
++++ b/crates/magnetite-command/src/providers.rs
+@@ -269,6 +269,11 @@ pub fn custom(
+             }
+         }
+         ("ferro", "type") => suggest(crate::ferro::TYPES, b),
++        ("ferro", _) if args.prev() == "tp" => {
++            let worlds = server.dimensions();
++            let short = |id| str::strip_prefix(id, "minecraft:").unwrap_or(id);
++            suggest(worlds.iter().map(|id| short(id)), b);
++        }
+         ("ferro", _) => suggest(server.ferro_names().iter().map(String::as_str), b),
+         ("attribute", "id") => {
+             let target = args.arg("target").unwrap_or("");
+diff --git a/crates/magnetite-command/src/server.rs b/crates/magnetite-command/src/server.rs
+index 9392e975be067eaa8f9a89d365717e887abd4f7a..3ef1e8a676406cc2f8fb195086a6f93fa5fba618 100644
+--- a/crates/magnetite-command/src/server.rs
++++ b/crates/magnetite-command/src/server.rs
+@@ -429,6 +429,10 @@ pub trait Server {
+     fn ferro_names(&mut self) -> Vec<String> {
+         Vec::new()
+     }
++    /// Position and view of a player who arrives in a loaded world.
++    fn arrival(&mut self, _player: i32, _dim: &str) -> Option<([f64; 3], [f32; 2])> {
++        None
++    }
+     /// Writes a line to the server log.
+     fn log(&mut self, line: String) {
+         self.console(line);
+diff --git a/crates/magnetite-command/tests/complete.rs b/crates/magnetite-command/tests/complete.rs
+index 01b16b2170711db5470380d1a3104f25ae267b18..2b95f5561a498d801b286a0f07f10e3d6577c596 100644
+--- a/crates/magnetite-command/tests/complete.rs
++++ b/crates/magnetite-command/tests/complete.rs
+@@ -193,6 +193,7 @@ fn the_ferro_command_passes_its_words_on() {
+     assert_eq!(list(&d, &mut m, &admin, "/ferro load ma"), ["maps/arena"]);
+     assert_eq!(list(&d, &mut m, &admin, "/ferro copy lobby "), strs(&[]));
+     assert_eq!(list(&d, &mut m, &admin, "/ferro create new v"), ["void"]);
++    assert_eq!(list(&d, &mut m, &admin, "/ferro tp o"), ["overworld"]);
+     m.out.clear();
+     let guest = m.player(2, 3);
+     d.execute(&mut m, &guest, "ferro delete lobby");
+diff --git a/crates/magnetite/src/commands.rs b/crates/magnetite/src/commands.rs
+index b5238837d09a8eb6c8a86ae949d8bef7994e4009..c9e067df7b62bf1138a43156de9ebcc4a2f9a91e 100644
+--- a/crates/magnetite/src/commands.rs
++++ b/crates/magnetite/src/commands.rs
+@@ -1399,6 +1399,10 @@ impl Server for Host<'_> {
+         crate::ferro::names()
+     }
+ 
++    fn arrival(&mut self, player: i32, dim: &str) -> Option<([f64; 3], [f32; 2])> {
++        crate::ferro::arrival(self.game, player, crate::dimension::from_name(dim)?)
++    }
++
+     fn world_dir(&self) -> Option<std::path::PathBuf> {
+         Some(self.game.store.root.clone())
+     }
+diff --git a/crates/magnetite/src/dimension.rs b/crates/magnetite/src/dimension.rs
+index 9f4ecfebbfe1919a2d402874a361b21a3a20c1f1..26bff7e787a1e91249322017c49536ecb88ea64d 100644
+--- a/crates/magnetite/src/dimension.rs
++++ b/crates/magnetite/src/dimension.rs
+@@ -60,7 +60,7 @@ pub(crate) fn network_type(dim: u8) -> i32 {
+ }
+ 
+ /// Vanilla end spawn block.
+-const END_SPAWN: [i32; 3] = [100, 50, 0];
++pub(crate) const END_SPAWN: [i32; 3] = [100, 50, 0];
+ 
+ /// Per world state that is not one of the plain Game fields.
+ #[derive(Default)]
+diff --git a/crates/magnetite/src/ferro.rs b/crates/magnetite/src/ferro.rs
+index 69a643158a47c52dc9c34e0ec55152ba3174f74c..b2c09dd5c77ec3e2756f7f1b676aa881c23877c9 100644
+--- a/crates/magnetite/src/ferro.rs
++++ b/crates/magnetite/src/ferro.rs
+@@ -1,14 +1,15 @@
+ // Runs the stored worlds of Ferrofluid for commands and plugins.
+ 
++use crate::dimension::{END, END_SPAWN};
+ use crate::ferro_files::{self, Made};
+ use crate::game::Game;
+ use crate::host::GameHost;
+-use crate::worlds::{Creator, Env, WorldDef, folder_of_key, unwrap, valid_key};
++use crate::worlds::{Creator, Env, WorldDef, folder_of_key, middle, unwrap, valid_key};
+ use anyhow::Context;
+ use ferrofluid::{Hub, Settings};
+ use magnetite_api::ferrofluid::{StoredAnswer, StoredAsk, StoredCallback};
+ use magnetite_api::world::WorldId;
+-use magnetite_data::blocks::default_state;
++use magnetite_data::blocks::{default_state, is_solid};
+ use magnetite_data::dims;
+ use magnetite_jvm::wire::{WireReader, WireWriter};
+ use magnetite_jvm::{JvmConfig, launcher};
+@@ -262,6 +263,31 @@ fn place_void_block(game: &mut Game, dim: u8) {
+     });
+ }
+ 
++/// Where a player who goes to a loaded world arrives. Blocks on its spawn push them up.
++pub(crate) fn arrival(game: &mut Game, player: i32, dim: u8) -> Option<([f64; 3], [f32; 2])> {
++    // The exit fountain covers the middle of the End, so its portals lead elsewhere.
++    if dim == END {
++        let [x, y, z] = END_SPAWN;
++        game.with_dim(dim, |g| g.make_end_platform(player))?;
++        return Some((middle([x, y - 1, z]), [90.0, 0.0]));
++    }
++    if !game.ensure_spawn(dim) {
++        return None;
++    }
++    let own = game.worlds.get(dim)?.spawn;
++    let own = own.filter(|_| dim != dims::OVERWORLD);
++    game.with_dim(dim, |g| {
++        let main = (g.world.spawn, g.world.spawn_rot);
++        let ([x, mut y, z], rot) = own.map_or(main, |(at, yaw)| (at, [yaw, 0.0]));
++        g.ensure_chunk(ChunkPos::new(x >> 4, z >> 4));
++        let top = dims::type_of(dim).max_y();
++        while y < top && [y, y + 1].iter().any(|&y| is_solid(g.bs([x, y, z]))) {
++            y += 1;
++        }
++        (middle([x, y, z]), rot)
++    })
++}
++
+ // The kind of a world from its saved settings.
+ fn env_of(game: &Game, key: &str) -> Env {
+     let path = folder_of_key(key) + "/data/minecraft/world_gen_settings.dat";
+diff --git a/crates/magnetite/src/ferro_tests.rs b/crates/magnetite/src/ferro_tests.rs
+index d07c7121ef7b8fdf0eac28fbc4be66b7c1d50581..0253676e98df2c14aea316ad769322ab99f40aee 100644
+--- a/crates/magnetite/src/ferro_tests.rs
++++ b/crates/magnetite/src/ferro_tests.rs
+@@ -89,6 +89,30 @@ fn open_world(s: &mut TestServer, what: Ask) -> u8 {
+     }
+ }
+ 
++// Goes to a loaded world and back with the command.
++fn visit(s: &mut TestServer, world: &str, dim: u8) {
++    let id = *s.game.views.keys().next().expect("a player");
++    let (at, yaw) = s.game.worlds.get(dim).and_then(|d| d.spawn).unwrap();
++    let go = |s: &mut TestServer, to: &str| {
++        s.game
++            .run_command(None, &format!("execute as @a run ferro tp {to}"));
++        s.tick();
++        let dim = s.game.dim_of(id);
++        let e = s.game.entities.get(id).unwrap();
++        (dim, [e.pos.x, e.pos.y, e.pos.z], e.yaw)
++    };
++    assert_eq!(go(s, world), (dim, middle(at), yaw));
++    assert_eq!(go(s, "nowhere").0, dim);
++    // Nobody ends up inside a block.
++    let stone = default_state("minecraft:stone").unwrap();
++    s.game
++        .with_dim(dim, |g| g.apply_bulk_blocks(&[(at, stone)]));
++    assert_eq!(go(s, world).1[1], middle(at)[1] + 1.0);
++    // The middle of the End turns into the exit fountain.
++    assert_eq!(go(s, "the_end").1, middle([100, 49, 0]));
++    assert_eq!(go(s, "overworld").0, dims::OVERWORLD);
++}
++
+ #[test]
+ fn a_slime_file_is_imported_played_stored_and_exported() {
+     let mut s = TestServer::new("ferro");
+@@ -185,6 +209,8 @@ fn a_slime_file_is_imported_played_stored_and_exported() {
+     assert!(wait(&mut s, create("void", "two")).is_err());
+     let grass = state("minecraft:grass_block");
+     let bedrock = state("minecraft:bedrock");
++    s.join(0, 1, false);
++    s.tick();
+     for (kind, name, at, ground) in [
+         ("void", "island", [0, 64, 0], bedrock),
+         ("flat", "plot", [0, -61, 0], grass),
+@@ -192,6 +218,7 @@ fn a_slime_file_is_imported_played_stored_and_exported() {
+         let unload = || Ask::Unload { world: name.into() };
+         let id = open_world(&mut s, create(kind, name));
+         assert_eq!(block(&mut s, id, at), ground);
++        visit(&mut s, name, id);
+         let spawn = s.game.worlds.get(id).and_then(|d| d.spawn);
+         s.game
+             .with_dim(id, |g| g.apply_bulk_blocks(&[([3, 70, 3], gold)]));
