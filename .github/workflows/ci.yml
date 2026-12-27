@@ -116,11 +116,17 @@ jobs:
           curl -fsS --retry 60 --retry-delay 1 --retry-all-errors -X PUT --aws-sigv4 aws:amz:us-east-1:s3 \
             -u ferrofluid:ferrofluid http://127.0.0.1:9000/worlds
 
+      - name: Keep H2 between runs
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/h2.jar
+          key: h2-${{ hashFiles('crates/ferrofluid-store/src/jar.rs') }}
+
       - name: Download H2
         run: |
           url=$(sed -nE 's/^ *url: "(.*)",$/\1/p' crates/ferrofluid-store/src/jar.rs)
           sha256=$(sed -nE 's/^ *sha256: "(.*)",$/\1/p' crates/ferrofluid-store/src/jar.rs)
-          curl -fsSL "$url" -o "$RUNNER_TEMP/h2.jar"
+          [ -f "$RUNNER_TEMP/h2.jar" ] || curl -fsSL --retry 8 --retry-all-errors "$url" -o "$RUNNER_TEMP/h2.jar"
           echo "$sha256 *$RUNNER_TEMP/h2.jar" | sha256sum --check
 
       # A test without its variable passes without a server.

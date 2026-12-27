@@ -55,9 +55,9 @@ runs:
       shell: bash
       working-directory: server
       run: |
-        meta=$(curl -fsSL https://piston-meta.mojang.com/mc/game/version_manifest_v2.json \
+        meta=$(curl -fsSL --retry 8 --retry-all-errors https://piston-meta.mojang.com/mc/game/version_manifest_v2.json \
           | jq -r --arg v "$MINECRAFT_VERSION" '.versions[] | select(.id == $v) | .url')
-        curl -fsSL "$(curl -fsSL "$meta" | jq -r '.downloads.server.url')" -o "$RUNNER_TEMP/server.jar"
+        curl -fsSL --retry 8 --retry-all-errors "$(curl -fsSL --retry 8 --retry-all-errors "$meta" | jq -r '.downloads.server.url')" -o "$RUNNER_TEMP/server.jar"
         sha1=$(sed -n 's/^const SHA1: &str = "\([0-9a-f]*\)".*/\1/p' crates/magnetite/src/vanilla.rs)
         cd "$RUNNER_TEMP"
         echo "$sha1 *server.jar" | sha1sum --check
