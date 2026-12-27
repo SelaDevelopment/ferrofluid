@@ -106,7 +106,7 @@ jobs:
           if [ -n "$last" ]; then
             changes=$(git log --no-merges --format='- %s' "$version-build.$last..$GITHUB_SHA")
           else
-            changes=$(git log --no-merges --format='- %s' -1 "$GITHUB_SHA")
+            changes="- First build for Minecraft $version"
           fi
           if [ -z "$changes" ]; then
             changes="- No changes since build $last"

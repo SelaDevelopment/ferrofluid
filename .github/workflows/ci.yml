@@ -64,6 +64,14 @@ jobs:
           cargo test --locked "${crates[@]}"
           cargo test --locked --package=magnetite --lib -- "${modules[@]}"
 
+      # The Java tests below read what this one writes.
+      - name: Write the registry payloads
+        env:
+          MAGNETITE_REGISTRY_PAYLOADS_OUT: ${{ github.workspace }}/server/generated/oracle/registry-payloads.bin
+        run: |
+          mkdir -p generated/oracle
+          cargo test --locked --package=magnetite-net --lib -- registry_payloads_carry_full_entries
+
       - name: Java bridge tests
         run: gradle -p java :magnetite-bridge:test :magnetite-bridge:testVanilla --console=plain
 
