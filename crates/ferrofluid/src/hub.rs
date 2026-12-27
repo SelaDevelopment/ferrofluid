@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 /// The file of a world that is saved.
 pub const SAVED: &str = "world.ferro";
@@ -70,6 +70,8 @@ struct Local {
     held: Option<Held>,
     mark: Option<Mark>,
     stamp: Stamp,
+    // The world file as it was before the last upload.
+    seen: Option<(u64, SystemTime)>,
 }
 
 // Keeps a name and a folder to one load at a time.
@@ -306,7 +308,12 @@ impl Hub {
             saved: held.is_some(),
             left: AtomicBool::new(false),
             failing: AtomicBool::new(false),
-            local: Mutex::new(Local { held, mark, stamp }),
+            local: Mutex::new(Local {
+                held,
+                mark,
+                stamp,
+                seen: None,
+            }),
         };
         let mut table = lock(&self.table);
         table.open.insert(folder.to_owned(), Arc::new(entry));
@@ -407,15 +414,25 @@ impl Hub {
     }
 
     fn turn(&self, folder: &Path, entry: &Entry) {
-        let file = if entry.saved { SAVED } else { TEMPLATE };
+        let file = folder.join(if entry.saved { SAVED } else { TEMPLATE });
         let left = entry.left.load(Ordering::Relaxed);
-        // A world that is left closes first and one nobody opened has no changes.
-        if WorldFile::is_open(&folder.join(file)) == left {
+        let open = WorldFile::is_open(&file);
+        // A world that is left closes first and a copy has nothing to store.
+        let wait = if left { open } else { !entry.saved };
+        if wait {
             return;
         }
         let mut local = lock(&entry.local);
+        let about = fs::metadata(&file).ok();
+        let now = about.and_then(|m| Some((m.len(), m.modified().ok()?)));
+        // A world without players closes its files, so its last changes count once more.
+        let same = |l: &Local| l.seen == now && stamp(folder).is_ok_and(|s| s == l.stamp);
+        if !left && !open && now.is_some() && same(&local) {
+            return;
+        }
         match self.store(folder, entry, &mut local) {
             Ok(()) => {
+                local.seen = now;
                 if entry.failing.swap(false, Ordering::Relaxed) {
                     tracing::info!("world {} is stored again", entry.name);
                 }

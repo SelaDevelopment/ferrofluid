@@ -40,6 +40,21 @@ fn chunk(world: &WorldFile) -> Vec<u8> {
     world.read(Layer::Chunks, 0, 0).unwrap().unwrap()
 }
 
+// Waits until the stored world has a chunk.
+fn wait_for(hub: &Hub, copy: &Path, block: &[u8]) {
+    let since = Instant::now();
+    loop {
+        hub.fetch("island", copy).unwrap();
+        let seen = WorldFile::open(copy, Mode::Template).unwrap();
+        if chunk(&seen) == block {
+            return;
+        }
+        drop(seen);
+        assert!(since.elapsed() < Duration::from_secs(20));
+        sleep(Duration::from_millis(100));
+    }
+}
+
 #[test]
 fn a_world_moves_between_servers_with_its_changes() {
     let dir = fresh("move");
@@ -58,18 +73,13 @@ fn a_world_moves_between_servers_with_its_changes() {
     world.sync().unwrap();
     fs::write(one.join("data/rules.dat"), b"sun").unwrap();
     // A running world is stored every few seconds.
-    let since = Instant::now();
     let copy = dir.join("copy.ferro");
-    loop {
-        a.fetch("island", &copy).unwrap();
-        let seen = WorldFile::open(&copy, Mode::Template).unwrap();
-        if chunk(&seen) == b"house" {
-            break;
-        }
-        drop(seen);
-        assert!(since.elapsed() < Duration::from_secs(20));
-        sleep(Duration::from_millis(100));
-    }
+    wait_for(&a, &copy, b"house");
+    // The server closes a world without players and it still arrives.
+    world.write(Layer::Chunks, 0, 0, Some(b"tower")).unwrap();
+    drop(world);
+    wait_for(&a, &copy, b"tower");
+    let world = WorldFile::open(&one.join(SAVED), Mode::Saved).unwrap();
     world.write(Layer::Chunks, 0, 0, Some(b"castle")).unwrap();
     a.unloaded(&one);
     drop(world);
