@@ -1,0 +1,94 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Rishon <33988129+Rishon@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 21:26:16 +0200
+Subject: [PATCH] Name the server file ferrofluid
+
+
+diff --git a/crates/magnetite/src/lib.rs b/crates/magnetite/src/lib.rs
+index 8b292e04256daa937d6d049c6dd684033d173bdb..429e72547f6e1046748eb69937e6069c7709a4e6 100644
+--- a/crates/magnetite/src/lib.rs
++++ b/crates/magnetite/src/lib.rs
+@@ -403,6 +403,11 @@ pub fn console(handle: &Handle) {
+     console::start(handle.console.clone(), handle.completions.clone());
+ }
+ 
++/// Writes ferrofluid.toml when it is missing and checks it.
++pub fn ferrofluid_settings(dir: &std::path::Path) -> anyhow::Result<()> {
++    ferrofluid::Settings::read(dir).map(drop)
++}
++
+ /// Tells whether eula.txt accepts the Minecraft EULA.
+ pub fn eula_agreed(dir: &std::path::Path) -> bool {
+     match vanilla::eula_accepted(&dir.join("eula.txt")) {
+diff --git a/crates/magnetite/src/main.rs b/crates/magnetite/src/main.rs
+index e1343b2a33c378a4272d82b25ae3100dc4dfdb01..e253854a40891b2e004cd663a4433d863ffef136 100644
+--- a/crates/magnetite/src/main.rs
++++ b/crates/magnetite/src/main.rs
+@@ -20,6 +20,8 @@ fn run() -> anyhow::Result<()> {
+     let args = magnetite::Args::parse(std::env::args().skip(1));
+     magnetite::init_server_logging(&args.server_dir());
+     let config = magnetite::Config::load_all(&args)?;
++    // The first run stops below and leaves every settings file behind to edit.
++    magnetite::ferrofluid_settings(&config.server_dir)?;
+     // The server runs only once the operator agreed to the Minecraft EULA.
+     if !magnetite::eula_agreed(&config.server_dir) {
+         return Ok(());
+diff --git a/crates/magnetite/src/new_build.rs b/crates/magnetite/src/new_build.rs
+index a52bcccce84776de439c552fb2076a710264d2d7..1183c529499bfbc09e0efda4f7e44c3cfc765d2e 100644
+--- a/crates/magnetite/src/new_build.rs
++++ b/crates/magnetite/src/new_build.rs
+@@ -18,9 +18,9 @@ const PLATFORM: &str = if cfg!(windows) {
+     "linux-x86_64"
+ };
+ const BINARY: &str = if cfg!(windows) {
+-    "magnetite.exe"
++    "ferrofluid.exe"
+ } else {
+-    "magnetite"
++    "ferrofluid"
+ };
+ // Ends the name of a file that ran while a newer build took its place.
+ const REPLACED: &str = ".replaced";
+diff --git a/xtask/src/main.rs b/xtask/src/main.rs
+index 9018deb12021631190c1eae6a48a8882e73aa2a2..c939840ac719c6da7c7dac496b404ddcc9072199 100644
+--- a/xtask/src/main.rs
++++ b/xtask/src/main.rs
+@@ -111,16 +111,16 @@ fn roundtrip(name: &str) -> Result<()> {
+ }
+ 
+ const START_SH: &str = "#!/usr/bin/env bash
+-# Starts Magnetite from this folder. Extra arguments such as --port go to the server.
++# Starts Ferrofluid from this folder. Extra arguments such as --port go to the server.
+ cd \"$(dirname \"$0\")\" || exit 1
+-chmod +x ./magnetite 2>/dev/null
+-exec ./magnetite \"$@\"
++chmod +x ./ferrofluid 2>/dev/null
++exec ./ferrofluid \"$@\"
+ ";
+ 
+ const START_BAT: &str = "@echo off
+-rem Starts Magnetite from this folder. Extra arguments such as --port go to the server.
++rem Starts Ferrofluid from this folder. Extra arguments such as --port go to the server.
+ cd /d \"%~dp0\"
+-magnetite.exe %*
++ferrofluid.exe %*
+ ";
+ 
+ // One release platform with its archive name, binary and start script.
+@@ -133,14 +133,14 @@ struct Platform {
+ 
+ const WINDOWS: Platform = Platform {
+     name: "windows-x86_64",
+-    binary: "magnetite.exe",
++    binary: "ferrofluid.exe",
+     script: "start.bat",
+     script_text: START_BAT,
+ };
+ 
+ const LINUX: Platform = Platform {
+     name: "linux-x86_64",
+-    binary: "magnetite",
++    binary: "ferrofluid",
+     script: "start.sh",
+     script_text: START_SH,
+ };
