@@ -1,0 +1,323 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Rishon <33988129+Rishon@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 21:34:43 +0200
+Subject: [PATCH] Create stored worlds with the ferro command
+
+
+diff --git a/crates/magnetite-command/src/ferro.rs b/crates/magnetite-command/src/ferro.rs
+index 9881567c014a37c743192a047c5adec4617e5b4a..9d32804700bc15018200c868da12b4f05f03f039 100644
+--- a/crates/magnetite-command/src/ferro.rs
++++ b/crates/magnetite-command/src/ferro.rs
+@@ -12,8 +12,9 @@ pub(crate) const NAME: &str = "ferro";
+ pub(crate) const NEEDS: (u8, &str) = (4, "ferrofluid.command.ferro");
+ 
+ // Every action with its arguments.
+-const ACTIONS: [(&str, &[&str]); 8] = [
++const ACTIONS: [(&str, &[&str]); 9] = [
+     ("list", &[]),
++    ("create", &["name", "type"]),
+     ("load", &["world"]),
+     ("instance", &["template", "name"]),
+     ("unload", &["world"]),
+@@ -23,12 +24,16 @@ const ACTIONS: [(&str, &[&str]); 8] = [
+     ("export", &["world", "path"]),
+ ];
+ 
++/// The types of world that create knows.
++pub(crate) const TYPES: [&str; 3] = ["normal", "flat", "void"];
++
+ fn argument(name: &str) -> CommandNodeKind {
+-    let known = matches!(name, "world" | "template");
++    let known = matches!(name, "world" | "template" | "type");
+     CommandNodeKind::Argument {
+         name: name.into(),
+         parser: match name {
+             "path" => ArgumentParser::String(StringKind::GreedyPhrase),
++            "type" => ArgumentParser::String(StringKind::SingleWord),
+             _ => ArgumentParser::Plain(PlainParser::ResourceLocation),
+         },
+         suggestions: known.then_some(CustomSuggestion::AskServer),
+diff --git a/crates/magnetite-command/src/providers.rs b/crates/magnetite-command/src/providers.rs
+index 59ad6f95d8abb600e1b978c54be2caee4e9e8e47..32f5792d32d6503b1e94f92e871e6dec2533a864 100644
+--- a/crates/magnetite-command/src/providers.rs
++++ b/crates/magnetite-command/src/providers.rs
+@@ -268,6 +268,7 @@ pub fn custom(
+                 suggest(a.criteria.iter().map(|c| c.name.as_str()), b);
+             }
+         }
++        ("ferro", "type") => suggest(crate::ferro::TYPES, b),
+         ("ferro", _) => suggest(server.ferro_names().iter().map(String::as_str), b),
+         ("attribute", "id") => {
+             let target = args.arg("target").unwrap_or("");
+diff --git a/crates/magnetite-command/tests/complete.rs b/crates/magnetite-command/tests/complete.rs
+index 5314d6c950f73820e0aaff21f4abb62ad5cc0cbb..01b16b2170711db5470380d1a3104f25ae267b18 100644
+--- a/crates/magnetite-command/tests/complete.rs
++++ b/crates/magnetite-command/tests/complete.rs
+@@ -192,6 +192,7 @@ fn the_ferro_command_passes_its_words_on() {
+     );
+     assert_eq!(list(&d, &mut m, &admin, "/ferro load ma"), ["maps/arena"]);
+     assert_eq!(list(&d, &mut m, &admin, "/ferro copy lobby "), strs(&[]));
++    assert_eq!(list(&d, &mut m, &admin, "/ferro create new v"), ["void"]);
+     m.out.clear();
+     let guest = m.player(2, 3);
+     d.execute(&mut m, &guest, "ferro delete lobby");
+diff --git a/crates/magnetite/src/ferro.rs b/crates/magnetite/src/ferro.rs
+index 1e06022c4a28ea5ecf71cf54d7a6f7528f264835..69a643158a47c52dc9c34e0ec55152ba3174f74c 100644
+--- a/crates/magnetite/src/ferro.rs
++++ b/crates/magnetite/src/ferro.rs
+@@ -8,14 +8,17 @@ use anyhow::Context;
+ use ferrofluid::{Hub, Settings};
+ use magnetite_api::ferrofluid::{StoredAnswer, StoredAsk, StoredCallback};
+ use magnetite_api::world::WorldId;
++use magnetite_data::blocks::default_state;
+ use magnetite_data::dims;
+ use magnetite_jvm::wire::{WireReader, WireWriter};
+ use magnetite_jvm::{JvmConfig, launcher};
+ use magnetite_nbt::Tag;
+ use magnetite_protocol::packets::play::SystemChat;
+ use magnetite_text::{Component, NamedColor};
++use magnetite_world::ChunkPos;
+ use parking_lot::{Mutex, RwLock};
+ use std::collections::HashMap;
++use std::hash::{BuildHasher, RandomState};
+ use std::path::{Path, PathBuf};
+ use std::sync::atomic::{AtomicI64, Ordering};
+ use std::sync::{Arc, OnceLock};
+@@ -53,6 +56,10 @@ struct Java {
+ #[derive(Debug, Clone)]
+ pub(crate) enum Ask {
+     List,
++    Create {
++        world: String,
++        kind: String,
++    },
+     Load {
+         world: String,
+     },
+@@ -243,6 +250,18 @@ fn open(ferro: &Ferro, game: &mut Game, world: &str) -> Result<Answer, String> {
+     }
+ }
+ 
++// Gives players in an empty world something to stand on.
++fn place_void_block(game: &mut Game, dim: u8) {
++    let at = ferro_files::VOID_BLOCK;
++    let Some(bedrock) = default_state("minecraft:bedrock") else {
++        return;
++    };
++    game.with_dim(dim, |g| {
++        g.ensure_chunk(ChunkPos::new(at[0] >> 4, at[2] >> 4));
++        g.apply_bulk_blocks(&[(at, bedrock)]);
++    });
++}
++
+ // The kind of a world from its saved settings.
+ fn env_of(game: &Game, key: &str) -> Env {
+     let path = folder_of_key(key) + "/data/minecraft/world_gen_settings.dat";
+@@ -281,6 +300,13 @@ pub(crate) fn ask(ask: Ask, reply: Reply) -> Result<(), String> {
+                 (Ok(_), Ask::Load { world } | Ask::Instance { world, .. }) => {
+                     open(&ferro, g, world)
+                 }
++                (Ok(_), Ask::Create { world, kind }) => {
++                    let done = open(&ferro, g, world);
++                    if let (Ok(Answer::World(id)), "void") = (&done, kind.as_str()) {
++                        place_void_block(g, *id);
++                    }
++                    done
++                }
+                 (done, _) => done,
+             };
+             reply(g, done);
+@@ -300,6 +326,18 @@ impl Ferro {
+                 self.names.lock().clone_from(&names);
+                 Ok(Answer::Names(names))
+             }
++            Ask::Create { world, kind } => {
++                check(world)?;
++                // The hasher starts with random numbers, so every world gets its own seed.
++                let seed = RandomState::new().hash_one(world) as i64;
++                ferro_files::create(&self.hub, world, kind, seed).map_err(text)?;
++                let done = self.bring(None, world);
++                // A world that cannot run here is not kept.
++                if done.is_err() {
++                    let _ = self.hub.delete(world);
++                }
++                done.map(|()| Answer::Done)
++            }
+             Ask::Load { world } => self.bring(None, world).map(|()| Answer::Done),
+             Ask::Instance { template, world } => {
+                 self.bring(Some(template), world).map(|()| Answer::Done)
+@@ -375,6 +413,10 @@ pub(crate) fn command(player: Option<i32>, words: &[&str]) -> Result<(), String>
+     let text = |i: usize| words.get(i).copied().unwrap_or_default().to_owned();
+     let what = match words.first().copied().unwrap_or_default() {
+         "list" => Ask::List,
++        "create" => Ask::Create {
++            world: text(1),
++            kind: text(2),
++        },
+         "load" => Ask::Load { world: text(1) },
+         "instance" => Ask::Instance {
+             template: text(1),
+@@ -421,6 +463,7 @@ fn tell(game: &Game, player: Option<i32>, message: Component) {
+ fn told(ask: &Ask, answer: Answer) -> String {
+     let mut text = match ask {
+         Ask::List => String::new(),
++        Ask::Create { world, .. } => format!("Created and loaded {world}"),
+         Ask::Load { world } => format!("Loaded {world}"),
+         Ask::Instance { template, world } => format!("Loaded {world} as a copy of {template}"),
+         Ask::Unload { world } | Ask::Settle { world } => format!("Unloaded {world}"),
+diff --git a/crates/magnetite/src/ferro_files.rs b/crates/magnetite/src/ferro_files.rs
+index 9e976a953bbda1bcfb0c580b9ebfe73ed39f7f73..a3c129061dabfa40066fdf5423fe59380bb0a4fe 100644
+--- a/crates/magnetite/src/ferro_files.rs
++++ b/crates/magnetite/src/ferro_files.rs
+@@ -12,11 +12,14 @@ use magnetite_anvil::{Compression, RegionStorage, is_ancient};
+ use magnetite_nbt::{Compound, Tag, read_named, write_named};
+ use std::fs;
+ use std::path::{Path, PathBuf};
++use std::sync::Arc;
+ 
+ // Older chunks need an upgrade only vanilla can do.
+ const OLDEST: i64 = 5023;
+ // A key for the settings of a world that is not loaded.
+ const KEY: &str = "minecraft:import";
++/// The only block of a new void world. Players arrive on it.
++pub(crate) const VOID_BLOCK: [i32; 3] = [0, 64, 0];
+ const FOLDERS: [(&str, Layer); 3] = [
+     ("region", Layer::Chunks),
+     ("entities", Layer::Entities),
+@@ -57,14 +60,57 @@ pub(crate) fn import(hub: &Hub, path: &Path, name: &str) -> Result<Made> {
+     } else {
+         bail!("there is no such file or folder");
+     };
++    add(hub, name, work.path(), world, &done.def)?;
++    Ok(done.made())
++}
++
++/// Stores a new world. Its generator makes the chunks once it runs.
++pub(crate) fn create(hub: &Hub, name: &str, kind: &str, seed: i64) -> Result<()> {
++    ensure!(!hub.has(name)?, "a world named {name} is stored already");
++    let work = hub.work_folder()?;
++    let mut def = WorldDef {
++        // Any id but the one of the main world will do.
++        id: u8::MAX,
++        key: KEY.into(),
++        name: "import".into(),
++        generator: Gen::of_level_type(kind, ""),
++        seed,
++        structures: true,
++        hardcore: false,
++        env: Env::Normal,
++        source: Source::Plugin,
++        spawn: None,
++    };
++    match kind {
++        "normal" | "flat" => {}
++        "void" => {
++            let [x, y, z] = VOID_BLOCK;
++            def.generator = empty();
++            def.structures = false;
++            def.spawn = Some(([x, y + 1, z], 0.0));
++        }
++        _ => bail!("{kind} is no type of world, use normal, flat or void"),
++    }
++    let file = work.path().join(SAVED);
++    fs::write(&file, [])?;
++    let world = WorldFile::open(&file, Mode::Saved)?;
++    add(hub, name, work.path(), world, &def)
++}
++
++// Puts the settings of a world into its file and stores it.
++fn add(hub: &Hub, name: &str, work: &Path, world: Arc<WorldFile>, def: &WorldDef) -> Result<()> {
+     let files = FileWriter::new();
+     let easy = ("easy", false);
+-    save_world_data(work.path(), &files, &done.def, 0, easy, easy);
++    save_world_data(work, &files, def, 0, easy, easy);
+     files.close();
+-    world.set_files(&gather(&work.path().join(folder_of_key(KEY)))?)?;
++    world.set_files(&gather(&work.join(folder_of_key(KEY)))?)?;
+     drop(world);
+-    hub.add(name, &file)?;
+-    Ok(done.made())
++    hub.add(name, &work.join(SAVED))
++}
++
++// Makes chunks without a single block.
++fn empty() -> Gen {
++    Gen::Flat(Flat::plain(Vec::new(), "plains"))
+ }
+ 
+ impl Import {
+@@ -118,14 +164,6 @@ fn from_slime(slime: &SlimeWorld, world: &WorldFile) -> Result<Import> {
+         _ => Env::Normal,
+     };
+     let c = creator(env);
+-    // Everything outside of the saved chunks is empty.
+-    let empty = Gen::Flat(Flat {
+-        layers: Vec::new(),
+-        biome: "minecraft:plains".into(),
+-        structures: Some(Vec::new()),
+-        lakes: false,
+-        features: false,
+-    });
+     let old = i64::from(slime.data_version) < OLDEST;
+     Ok(Import {
+         def: WorldDef {
+@@ -133,7 +171,8 @@ fn from_slime(slime: &SlimeWorld, world: &WorldFile) -> Result<Import> {
+             id: u8::MAX,
+             key: c.key,
+             name: c.name,
+-            generator: empty,
++            // Everything outside of the saved chunks is empty.
++            generator: empty(),
+             seed: 0,
+             structures: false,
+             hardcore: false,
+diff --git a/crates/magnetite/src/ferro_tests.rs b/crates/magnetite/src/ferro_tests.rs
+index fb6d92de3dceb589f9ff6c12b227d234fbece315..d07c7121ef7b8fdf0eac28fbc4be66b7c1d50581 100644
+--- a/crates/magnetite/src/ferro_tests.rs
++++ b/crates/magnetite/src/ferro_tests.rs
+@@ -3,8 +3,6 @@
+ use super::*;
+ use crate::game::test_server::TestServer;
+ use magnetite_api::ferrofluid::Ferrofluid;
+-use magnetite_data::blocks::default_state;
+-use magnetite_world::ChunkPos;
+ use std::sync::mpsc::channel;
+ use std::time::{Duration, Instant};
+ 
+@@ -179,9 +177,35 @@ fn a_slime_file_is_imported_played_stored_and_exported() {
+         },
+     )
+     .unwrap();
++    let create = |kind: &str, world: &str| Ask::Create {
++        kind: kind.into(),
++        world: world.into(),
++    };
++    assert!(wait(&mut s, create("round", "new")).is_err());
++    assert!(wait(&mut s, create("void", "two")).is_err());
++    let grass = state("minecraft:grass_block");
++    let bedrock = state("minecraft:bedrock");
++    for (kind, name, at, ground) in [
++        ("void", "island", [0, 64, 0], bedrock),
++        ("flat", "plot", [0, -61, 0], grass),
++    ] {
++        let unload = || Ask::Unload { world: name.into() };
++        let id = open_world(&mut s, create(kind, name));
++        assert_eq!(block(&mut s, id, at), ground);
++        let spawn = s.game.worlds.get(id).and_then(|d| d.spawn);
++        s.game
++            .with_dim(id, |g| g.apply_bulk_blocks(&[([3, 70, 3], gold)]));
++        wait(&mut s, unload()).unwrap();
++        let id = open_world(&mut s, Ask::Load { world: name.into() });
++        assert_eq!(s.game.worlds.get(id).and_then(|d| d.spawn), spawn);
++        assert_eq!(block(&mut s, id, at), ground);
++        assert_eq!(block(&mut s, id, [3, 70, 3]), gold);
++        assert_eq!(block(&mut s, id, [900, 64, 900]), state("minecraft:air"));
++        wait(&mut s, unload()).unwrap();
++    }
+     let Ok(Answer::Names(names)) = wait(&mut s, Ask::List) else {
+         panic!("no names");
+     };
+-    assert_eq!(names, ["maps/one", "two"]);
++    assert_eq!(names, ["island", "maps/one", "plot", "two"]);
+     finish();
+ }
