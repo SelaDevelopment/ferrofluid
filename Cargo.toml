@@ -1,0 +1,16 @@
+[workspace]
+resolver = "3"
+members = ["crates/ferrofluid-format", "tool"]
+exclude = ["magnetite", "server"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+rust-version = "1.95"
+authors = ["Ferrofluid contributors"]
+
+[workspace.dependencies]
+anyhow = "1"
+crc32fast = "1"
+zstd = { version = "0.14", default-features = false }

@@ -1,0 +1,4 @@
+[submodule "magnetite"]
+	path = magnetite
+	url = https://github.com/SelaDevelopment/magnetite
+	branch = ver/26.4.1

@@ -1,0 +1,8 @@
+# The patched Magnetite tree that setup makes
+/server/
+target/
+*.log
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,33 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Rishon <33988129+Rishon@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 16:20:47 +0200
+Subject: [PATCH] Look for updates among the builds of Ferrofluid
+
+A fork that follows the builds of Magnetite would be told to replace itself with it.
+
+diff --git a/crates/magnetite-command/src/updates.rs b/crates/magnetite-command/src/updates.rs
+index be5ce638d9895c829a1d7b71890e4ab3e9073fa7..f578627c9799e4566a29e33eb955f5bb36df4abf 100644
+--- a/crates/magnetite-command/src/updates.rs
++++ b/crates/magnetite-command/src/updates.rs
+@@ -4,7 +4,7 @@ use magnetite_data::version::VERSION_NAME;
+ use std::sync::{PoisonError, RwLock};
+ 
+ /// The page that offers every build.
+-pub const DOWNLOADS: &str = "https://magnetite.rishon.systems/download/";
++pub const DOWNLOADS: &str = "https://github.com/SelaDevelopment/ferrofluid/releases";
+ 
+ /// The answer of the last look for newer builds.
+ #[derive(Debug, Clone, Default, PartialEq, Eq)]
+diff --git a/crates/magnetite/src/updates.rs b/crates/magnetite/src/updates.rs
+index 3fc9c41d8cfce204a595da20818f446e321fa523..87a4978331fab5d2f18965188671d4107d088517 100644
+--- a/crates/magnetite/src/updates.rs
++++ b/crates/magnetite/src/updates.rs
+@@ -7,7 +7,7 @@ use serde::Deserialize;
+ use std::time::Duration;
+ 
+ const RELEASES: &str =
+-    "https://api.github.com/repos/SelaDevelopment/magnetite/releases?per_page=100";
++    "https://api.github.com/repos/SelaDevelopment/ferrofluid/releases?per_page=100";
+ const TIMEOUT: Duration = Duration::from_secs(20);
+ // Time from one answer to the next question.
+ const EVERY: Duration = Duration::from_secs(6 * 60 * 60);

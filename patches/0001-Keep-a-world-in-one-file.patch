@@ -1,0 +1,344 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Rishon <33988129+Rishon@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 16:20:42 +0200
+Subject: [PATCH] Keep a world in one file
+
+A dimension folder with a world.ferro reads and writes all of its chunks, entities and points of interest in that file. With a template.ferro the changes stay in memory and are gone once the world unloads.
+
+diff --git a/Cargo.lock b/Cargo.lock
+index 3024606ce3a456f235ef2d763109cf5552bf40d2..6dfac14044fe708f9cffff64d9aa3e5fd26f0f2b 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -532,6 +532,14 @@ version = "2.5.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
+ 
++[[package]]
++name = "ferrofluid-format"
++version = "0.1.0"
++dependencies = [
++ "crc32fast",
++ "zstd",
++]
++
+ [[package]]
+ name = "fiat-crypto"
+ version = "0.3.0"
+@@ -1082,6 +1090,7 @@ dependencies = [
+ name = "magnetite-anvil"
+ version = "0.1.0"
+ dependencies = [
++ "ferrofluid-format",
+  "flate2",
+  "magnetite-data",
+  "magnetite-light",
+diff --git a/Cargo.toml b/Cargo.toml
+index 9d93c458dd70c9bca1ec622cbeb8c625baa6d024..afa1a4c262ce2acb412f33610b37df685b41a278 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -42,6 +42,7 @@ protocol = 779
+ data-version = 5141
+ 
+ [workspace.dependencies]
++ferrofluid-format = { path = "../crates/ferrofluid-format" }
+ # internal
+ magnetite-nbt = { path = "crates/magnetite-nbt" }
+ magnetite-text = { path = "crates/magnetite-text" }
+diff --git a/crates/magnetite-anvil/Cargo.toml b/crates/magnetite-anvil/Cargo.toml
+index 80e2e599a8eed407220218d811cb63a268371511..bd9264831c39549c0a3eebcfd82650e3009d7afa 100644
+--- a/crates/magnetite-anvil/Cargo.toml
++++ b/crates/magnetite-anvil/Cargo.toml
+@@ -8,6 +8,7 @@ rust-version.workspace = true
+ authors.workspace = true
+ 
+ [dependencies]
++ferrofluid-format.workspace = true
+ magnetite-data.workspace = true
+ magnetite-light.workspace = true
+ magnetite-nbt.workspace = true
+diff --git a/crates/magnetite-anvil/src/lib.rs b/crates/magnetite-anvil/src/lib.rs
+index 752d5269de75a55b186a4de7a04cc5c4197ab031..c621be7dd8c314d68553d4fb7ba390fe7c065a77 100644
+--- a/crates/magnetite-anvil/src/lib.rs
++++ b/crates/magnetite-anvil/src/lib.rs
+@@ -7,6 +7,7 @@ mod lz4;
+ mod region;
+ mod storage;
+ mod upgrade;
++mod world_file;
+ 
+ pub use chunk::{
+     BelowZero, BiomeUpgrade, BlendingInfo, ChunkError, ChunkSnapshot, DATA_VERSION, HeldOld,
+diff --git a/crates/magnetite-anvil/src/storage.rs b/crates/magnetite-anvil/src/storage.rs
+index 2b520ac447f1698cec9f1e3e7945d91f0b5a422c..232dc0548a86eaf5e83bf0f35e3e10ff5726fce3 100644
+--- a/crates/magnetite-anvil/src/storage.rs
++++ b/crates/magnetite-anvil/src/storage.rs
+@@ -1,6 +1,7 @@
+ // A folder of region files with a small cache of open files.
+ 
+ use crate::region::{Compression, RegionFile};
++use crate::world_file::WorldLayer;
+ use magnetite_nbt::{Compound, read_named, write_named};
+ use parking_lot::Mutex;
+ use std::collections::HashMap;
+@@ -30,6 +31,8 @@ pub struct RegionStorage {
+     open: Mutex<Vec<((i32, i32), Shared)>>,
+     // Regions found without a file.
+     absent: Mutex<HashMap<(i32, i32), Instant>>,
++    // Set when one file holds the whole world.
++    world: Option<WorldLayer>,
+ }
+ 
+ fn epoch_seconds() -> u32 {
+@@ -41,8 +44,10 @@ fn epoch_seconds() -> u32 {
+ impl RegionStorage {
+     /// Storage in a folder.
+     pub fn new(dir: impl Into<PathBuf>, compression: Compression) -> Self {
++        let dir = dir.into();
+         Self {
+-            dir: dir.into(),
++            world: WorldLayer::find(&dir),
++            dir,
+             compression,
+             open: Mutex::new(Vec::new()),
+             absent: Mutex::new(HashMap::new()),
+@@ -99,6 +104,9 @@ impl RegionStorage {
+ 
+     /// True if the chunk has an entry.
+     pub fn contains(&self, x: i32, z: i32) -> bool {
++        if let Some(world) = &self.world {
++            return world.contains(x, z);
++        }
+         match self.region(x >> 5, z >> 5, false) {
+             Ok(Some(r)) => r.lock().has_chunk(x, z),
+             _ => false,
+@@ -107,6 +115,9 @@ impl RegionStorage {
+ 
+     /// Reads the NBT of a chunk.
+     pub fn read(&self, x: i32, z: i32) -> Result<Option<Compound>> {
++        if let Some(world) = &self.world {
++            return world.read(x, z);
++        }
+         let Some(region) = self.region(x >> 5, z >> 5, false)? else {
+             return Ok(None);
+         };
+@@ -121,6 +132,9 @@ impl RegionStorage {
+ 
+     /// The bytes of a chunk the way they are stored.
+     pub fn stored(&self, x: i32, z: i32) -> Result<Vec<u8>> {
++        if let Some(world) = &self.world {
++            return world.stored(x, z);
++        }
+         let region = self.region(x >> 5, z >> 5, false)?;
+         let region = region.ok_or_else(|| Error::from(ErrorKind::NotFound))?;
+         region.lock().stored_bytes(x, z)
+@@ -128,6 +142,13 @@ impl RegionStorage {
+ 
+     /// Writes the NBT of a chunk.
+     pub fn write(&self, x: i32, z: i32, tag: Option<&Compound>) -> Result<()> {
++        if let Some(world) = &self.world {
++            world.write(x, z, tag)?;
++            if SYNC_WRITES.load(std::sync::atomic::Ordering::Relaxed) {
++                world.sync()?;
++            }
++            return Ok(());
++        }
+         let Some(tag) = tag else {
+             if let Some(r) = self.region(x >> 5, z >> 5, false)? {
+                 r.lock().delete(x, z)?;
+@@ -149,6 +170,9 @@ impl RegionStorage {
+ 
+     /// Every stored chunk position.
+     pub fn list(&self) -> Vec<(i32, i32)> {
++        if let Some(world) = &self.world {
++            return world.list();
++        }
+         let mut out = Vec::new();
+         let Ok(dir) = std::fs::read_dir(&self.dir) else {
+             return out;
+@@ -173,6 +197,9 @@ impl RegionStorage {
+ 
+     /// Forces open files to disk.
+     pub fn sync(&self) {
++        if let Some(Err(e)) = self.world.as_ref().map(WorldLayer::sync) {
++            tracing::error!("syncing the world file failed: {e}");
++        }
+         for ((rx, rz), f) in self.open.lock().iter() {
+             if let Err(e) = f.lock().sync() {
+                 tracing::error!("syncing region {rx} {rz} failed: {e}");
+diff --git a/crates/magnetite-anvil/src/world_file.rs b/crates/magnetite-anvil/src/world_file.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..c1b2203349a2304fc8282c1a2cdeffd54e62ad1a
+--- /dev/null
++++ b/crates/magnetite-anvil/src/world_file.rs
+@@ -0,0 +1,121 @@
++// Chunk data of worlds that Ferrofluid keeps in one file.
++
++use ferrofluid_format::{Layer, Mode, WorldFile};
++use magnetite_nbt::{Compound, read_named, write_named};
++use std::io::{Error, ErrorKind, Result};
++use std::path::Path;
++use std::sync::Arc;
++
++// A world file in the folder of a dimension.
++const SAVED: &str = "world.ferro";
++// The same for a world that forgets its changes when it unloads.
++const TEMPLATE: &str = "template.ferro";
++
++/// What one folder of region files would hold in the file of its world.
++pub(crate) struct WorldLayer {
++    layer: Layer,
++    // A file that does not open never gets a second world beside it.
++    world: std::result::Result<Arc<WorldFile>, String>,
++}
++
++impl WorldLayer {
++    /// The world file that stands in for a folder. None when the dimension has none.
++    pub(crate) fn find(dir: &Path) -> Option<Self> {
++        let layer = match dir.file_name()?.to_str()? {
++            "region" => Layer::Chunks,
++            "entities" => Layer::Entities,
++            "poi" => Layer::Poi,
++            "unreadable_chunks" => Layer::Unread,
++            _ => return None,
++        };
++        let dimension = dir.parent()?;
++        let (path, mode) = [(TEMPLATE, Mode::Template), (SAVED, Mode::Saved)]
++            .map(|(name, mode)| (dimension.join(name), mode))
++            .into_iter()
++            .find(|(path, _)| path.exists())?;
++        let world = WorldFile::open(&path, mode).map_err(|e| {
++            tracing::error!("cannot open {}: {e}", path.display());
++            e.to_string()
++        });
++        Some(Self { layer, world })
++    }
++
++    fn world(&self) -> Result<&WorldFile> {
++        self.world.as_deref().map_err(|e| Error::other(e.clone()))
++    }
++
++    // Chunks of a file that does not open count as saved so nothing replaces them.
++    pub(crate) fn contains(&self, x: i32, z: i32) -> bool {
++        self.world().map_or(true, |w| w.contains(self.layer, x, z))
++    }
++
++    pub(crate) fn read(&self, x: i32, z: i32) -> Result<Option<Compound>> {
++        let Some(bytes) = self.world()?.read(self.layer, x, z)? else {
++            return Ok(None);
++        };
++        let (_, tag) = read_named(&mut bytes.as_slice())
++            .map_err(|e| Error::new(ErrorKind::InvalidData, e.to_string()))?;
++        Ok(Some(tag))
++    }
++
++    pub(crate) fn stored(&self, x: i32, z: i32) -> Result<Vec<u8>> {
++        let bytes = self.world()?.packed(self.layer, x, z)?;
++        bytes.ok_or_else(|| Error::from(ErrorKind::NotFound))
++    }
++
++    pub(crate) fn write(&self, x: i32, z: i32, tag: Option<&Compound>) -> Result<()> {
++        let bytes = tag.map(|tag| {
++            let mut bytes = Vec::with_capacity(64 * 1024);
++            write_named(&mut bytes, "", tag);
++            bytes
++        });
++        self.world()?.write(self.layer, x, z, bytes.as_deref())
++    }
++
++    pub(crate) fn list(&self) -> Vec<(i32, i32)> {
++        self.world()
++            .map_or_else(|_| Vec::new(), |w| w.list(self.layer))
++    }
++
++    pub(crate) fn sync(&self) -> Result<()> {
++        self.world.as_ref().map_or(Ok(()), |w| w.sync())
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use crate::{Compression, RegionStorage};
++    use magnetite_nbt::compound;
++    use std::fs;
++
++    #[test]
++    fn a_dimension_with_a_world_file_makes_no_region_files() {
++        let dir = std::env::temp_dir().join(format!("ferrofluid-layer-{}", std::process::id()));
++        let _ = fs::remove_dir_all(&dir);
++        fs::create_dir_all(&dir).unwrap();
++        let open = |name: &str| RegionStorage::new(dir.join(name), Compression::Zlib);
++        let (one, two) = (compound! { "a" => 1i32 }, compound! { "a" => 2i32 });
++        fs::write(dir.join("world.ferro"), []).unwrap();
++        let (chunks, entities) = (open("region"), open("entities"));
++        chunks.write(40, -1, Some(&one)).unwrap();
++        entities.write(40, -1, Some(&two)).unwrap();
++        chunks.sync();
++        drop((chunks, entities));
++        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
++        fs::rename(dir.join("world.ferro"), dir.join("template.ferro")).unwrap();
++        let chunks = open("region");
++        assert_eq!(chunks.read(40, -1).unwrap(), Some(one.clone()));
++        chunks.write(40, -1, Some(&two)).unwrap();
++        assert_eq!(chunks.read(40, -1).unwrap(), Some(two));
++        drop(chunks);
++        let chunks = open("region");
++        assert_eq!(chunks.read(40, -1).unwrap(), Some(one));
++        drop(chunks);
++        fs::write(dir.join("template.ferro"), "not a world").unwrap();
++        let broken = open("region");
++        assert!(broken.contains(0, 0) && broken.read(0, 0).is_err());
++        assert!(broken.write(0, 0, None).is_err());
++        drop(broken);
++        fs::remove_dir_all(&dir).unwrap();
++    }
++}
+diff --git a/crates/magnetite/src/worlds_tests.rs b/crates/magnetite/src/worlds_tests.rs
+index 2e60ea22fe7608b3bdd9445d0eef2884765e34ad..6bdf92693fc6308f8ff79b83bab215bfeb7de8ec 100644
+--- a/crates/magnetite/src/worlds_tests.rs
++++ b/crates/magnetite/src/worlds_tests.rs
+@@ -85,6 +85,45 @@ fn unloading_without_save_drops_what_changed_since_the_last_save() {
+     assert!(border.is_none(), "later saves leave the world alone");
+ }
+ 
++#[test]
++fn a_world_file_holds_a_plugin_world_and_a_template_resets_it() {
++    let mut s = TestServer::new("worlds-one-file");
++    let stone = magnetite_data::blocks::default_state("minecraft:stone").unwrap();
++    let air = magnetite_data::blocks::default_state("minecraft:air").unwrap();
++    let c = creator("worlds_test:one_file");
++    let (a, b) = ([2, -50, 2], [4, -50, 4]);
++    let folder = s.game.store.root.join(folder_of_key(&c.key));
++    std::fs::create_dir_all(&folder).unwrap();
++    std::fs::write(folder.join("world.ferro"), []).unwrap();
++    // Changes a block, unloads with saving and tells what the world held before.
++    let mut visit = |at| {
++        let id = s.game.plugin_create_world(&c).expect("loads").id;
++        let before = s.game.with_dim(id, |g| {
++            let before = (cows(g), g.bs(a), g.bs(b));
++            g.apply_bulk_blocks(&[(at, stone)]);
++            g.summon("minecraft:cow", [5.5, -60.0, 5.5]).expect("cow");
++            before
++        });
++        s.game.plugin_unload_world(id, true).expect("unloads");
++        before.unwrap()
++    };
++    assert_eq!(visit(a), (0, air, air));
++    for name in ["region", "entities", "poi"] {
++        assert!(!folder.join(name).exists(), "{name}");
++    }
++    assert_eq!(visit(a), (1, stone, air), "the file keeps the world");
++    let start = std::time::Instant::now();
++    while std::fs::rename(folder.join("world.ferro"), folder.join("template.ferro")).is_err() {
++        assert!(start.elapsed().as_secs() < 30, "the file stays open");
++        std::thread::sleep(std::time::Duration::from_millis(10));
++    }
++    let arena = std::fs::read(folder.join("template.ferro")).unwrap();
++    for _ in 0..3 {
++        assert_eq!(visit(b), (2, stone, air), "every load starts over");
++    }
++    assert!(std::fs::read(folder.join("template.ferro")).unwrap() == arena);
++}
++
+ #[test]
+ fn the_generator_of_an_unloaded_world_goes_away() {
+     let mut s = TestServer::new("worlds-generators");
