@@ -1,0 +1,17 @@
+[package]
+name = "ferrofluid"
+description = "Brings worlds from shared storage to a server and their changes back."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+crc32fast.workspace = true
+ferrofluid-format = { path = "../ferrofluid-format" }
+ferrofluid-store = { path = "../ferrofluid-store" }
+serde.workspace = true
+toml.workspace = true
+tracing.workspace = true

@@ -6,12 +6,12 @@ It is a separate server. Magnetite itself contains nothing of it.
 
 ## Use it
 
-Put a file in the folder of a world, such as `world/dimensions/minecraft/lobby`:
+Download a build from the [releases](https://github.com/SelaDevelopment/ferrofluid/releases) and set it up like Magnetite. The [docs](https://magnetite.rishon.systems/ferrofluid.html) explain everything else.
 
-- `world.ferro` saves the world in that file. Start with an empty file for a new world.
-- `template.ferro` resets the world every time it loads.
-
-Worlds without such a file work as in Magnetite.
+- Worlds live in a folder, Redis, MySQL, MariaDB, S3 or H2 and move between servers. Set it in `ferrofluid.toml`.
+- One stored world can run as many copies that forget their changes.
+- `/ferro import` reads `.slime` files, `.ferro` files and world folders.
+- Java and Rust plugins can load, copy and unload worlds.
 
 ## Build it
 
@@ -22,13 +22,6 @@ cargo tool setup
 This downloads Magnetite and applies the patches in the `server` folder. Build it there [like Magnetite](https://magnetite.rishon.systems/getting-started.html#build-from-source).
 
 To change something, commit it in `server` and run `cargo tool save`. To move to a newer Magnetite, run `cargo tool update <commit>`.
-
-## Planned
-
-- Reading `.slime` files
-- Worlds in Redis, MariaDB, MySQL, S3 and H2
-- Many copies of one template at once
-- An API for Java and Rust plugins
 
 ## License
 

@@ -1,0 +1,38 @@
+# Stored worlds that load when the server starts, such as ["lobby", "survival"].
+load = []
+
+# Where worlds are stored. Servers with the same storage share their worlds.
+[storage]
+type = "folder"
+path = "stored-worlds"
+
+# Use one of these instead of the lines above.
+#
+# type = "redis"
+# url = "redis://user:password@127.0.0.1:6379/0"
+#
+# type = "mysql"
+# host = "127.0.0.1"
+# port = 3306
+# user = "ferrofluid"
+# password = ""
+# database = "ferrofluid"
+#
+# MariaDB takes the same lines.
+# type = "mariadb"
+#
+# path_style is for MinIO and similar servers.
+# type = "s3"
+# endpoint = "https://s3.eu-central-1.amazonaws.com"
+# region = "eu-central-1"
+# bucket = "worlds"
+# access_key = ""
+# secret_key = ""
+# path_style = false
+#
+# H2 is a database in one file. A host and port reach an H2 server that runs already.
+# The user must be an admin of the database.
+# type = "h2"
+# database = "stored-worlds"
+# user = "ferrofluid"
+# password = "choose-one"

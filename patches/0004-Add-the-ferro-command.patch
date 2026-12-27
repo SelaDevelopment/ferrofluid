@@ -1,0 +1,235 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Rishon <33988129+Rishon@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:37:03 +0200
+Subject: [PATCH] Add the ferro command
+
+
+diff --git a/crates/magnetite-command/src/dispatch.rs b/crates/magnetite-command/src/dispatch.rs
+index d3207efc9eb737b06fd008ff99d633b465487996..b0eca9e9c8cd837e86b032648fb7a020ecb6606e 100644
+--- a/crates/magnetite-command/src/dispatch.rs
++++ b/crates/magnetite-command/src/dispatch.rs
+@@ -280,6 +280,15 @@ impl Dispatcher {
+             permission: "minecraft.command.environmentattribute".into(),
+         };
+         add_root(&base, &mut required, &mut roots, 2, root);
++        crate::ferro::add(&mut base);
++        let (level, permission) = crate::ferro::NEEDS;
++        let root = RootCommand {
++            label: crate::ferro::NAME.into(),
++            node: 0,
++            gate: Gate::Permission,
++            permission: permission.into(),
++        };
++        add_root(&base, &mut required, &mut roots, level, root);
+         if ping {
+             base.add_player_arg("ping", "target");
+             let root = RootCommand {
+diff --git a/crates/magnetite-command/src/ferro.rs b/crates/magnetite-command/src/ferro.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..9881567c014a37c743192a047c5adec4617e5b4a
+--- /dev/null
++++ b/crates/magnetite-command/src/ferro.rs
+@@ -0,0 +1,77 @@
++// The ferro command for the stored worlds of Ferrofluid.
++
++use crate::dispatch::{CommandError, Ctx};
++use crate::tree::Tree;
++use magnetite_protocol::types::command::{
++    ArgumentParser, CommandNode, CommandNodeKind, CustomSuggestion, PlainParser, StringKind,
++};
++use magnetite_text::Component;
++
++pub(crate) const NAME: &str = "ferro";
++/// Permission level and permission of the command.
++pub(crate) const NEEDS: (u8, &str) = (4, "ferrofluid.command.ferro");
++
++// Every action with its arguments.
++const ACTIONS: [(&str, &[&str]); 8] = [
++    ("list", &[]),
++    ("load", &["world"]),
++    ("instance", &["template", "name"]),
++    ("unload", &["world"]),
++    ("copy", &["world", "name"]),
++    ("delete", &["world"]),
++    ("import", &["name", "path"]),
++    ("export", &["world", "path"]),
++];
++
++fn argument(name: &str) -> CommandNodeKind {
++    let known = matches!(name, "world" | "template");
++    CommandNodeKind::Argument {
++        name: name.into(),
++        parser: match name {
++            "path" => ArgumentParser::String(StringKind::GreedyPhrase),
++            _ => ArgumentParser::Plain(PlainParser::ResourceLocation),
++        },
++        suggestions: known.then_some(CustomSuggestion::AskServer),
++    }
++}
++
++/// Adds the command to a tree.
++pub(crate) fn add(tree: &mut Tree) {
++    let actions = ACTIONS.map(|(action, args)| {
++        let mut next = None;
++        for arg in args.iter().rev() {
++            next = Some(tree.push(CommandNode {
++                executable: next.is_none(),
++                children: next.iter().map(|&n| n as i32).collect(),
++                ..CommandNode::new(argument(arg))
++            }));
++        }
++        tree.push(CommandNode {
++            executable: next.is_none(),
++            children: next.iter().map(|&n| n as i32).collect(),
++            ..CommandNode::new(CommandNodeKind::Literal(action.into()))
++        }) as i32
++    });
++    let own = tree.push(CommandNode {
++        children: actions.to_vec(),
++        ..CommandNode::new(CommandNodeKind::Literal(NAME.into()))
++    });
++    let root = tree.root;
++    tree.nodes[root].children.push(own as i32);
++}
++
++/// Runs the command. The answer comes later because the storage may be far away.
++pub(crate) fn ferro(c: &mut Ctx) -> Result<i32, CommandError> {
++    let action = c.lits().get(1).copied().unwrap_or_default();
++    let args = ACTIONS
++        .iter()
++        .find(|a| a.0 == action)
++        .map_or(&[][..], |a| a.1);
++    let mut words = vec![action];
++    words.extend(args.iter().map(|a| c.arg(a).unwrap_or_default()));
++    let player = c.source.player;
++    match c.server.ferro(player, &words) {
++        Ok(()) => Ok(1),
++        Err(e) => Err(Component::text(e).into()),
++    }
++}
+diff --git a/crates/magnetite-command/src/lib.rs b/crates/magnetite-command/src/lib.rs
+index 5a634391eb21e64f05ed489a03c4d78819f15434..6657c83ff04c505d957cc0ecb3990a493cb6ba7a 100644
+--- a/crates/magnetite-command/src/lib.rs
++++ b/crates/magnetite-command/src/lib.rs
+@@ -43,6 +43,7 @@ pub mod events;
+ /// The command executor.
+ pub mod exec;
+ /// The fetchprofile command.
++mod ferro;
+ pub mod fetchprofile;
+ /// The fillbiome command.
+ pub mod fillbiome;
+diff --git a/crates/magnetite-command/src/providers.rs b/crates/magnetite-command/src/providers.rs
+index 826933cf30e45bac8e99f20ad6f7cc066e42174c..59ad6f95d8abb600e1b978c54be2caee4e9e8e47 100644
+--- a/crates/magnetite-command/src/providers.rs
++++ b/crates/magnetite-command/src/providers.rs
+@@ -268,6 +268,7 @@ pub fn custom(
+                 suggest(a.criteria.iter().map(|c| c.name.as_str()), b);
+             }
+         }
++        ("ferro", _) => suggest(server.ferro_names().iter().map(String::as_str), b),
+         ("attribute", "id") => {
+             let target = args.arg("target").unwrap_or("");
+             let attribute = crate::complete::full_id_of(args.arg("attribute").unwrap_or(""));
+diff --git a/crates/magnetite-command/src/server.rs b/crates/magnetite-command/src/server.rs
+index f3a20be3b8ac609e191cab54d8a3ebe88f8b3619..9392e975be067eaa8f9a89d365717e887abd4f7a 100644
+--- a/crates/magnetite-command/src/server.rs
++++ b/crates/magnetite-command/src/server.rs
+@@ -421,6 +421,14 @@ pub trait Server {
+     fn tell(&mut self, player: i32, msg: Component);
+     /// Writes a line to the console.
+     fn console(&mut self, line: String);
++    /// Does something with the stored worlds and tells the player or the console later.
++    fn ferro(&mut self, _player: Option<i32>, _words: &[&str]) -> Result<(), String> {
++        Err("This server has no stored worlds".into())
++    }
++    /// Names of the stored worlds.
++    fn ferro_names(&mut self) -> Vec<String> {
++        Vec::new()
++    }
+     /// Writes a line to the server log.
+     fn log(&mut self, line: String) {
+         self.console(line);
+diff --git a/crates/magnetite-command/src/tree.rs b/crates/magnetite-command/src/tree.rs
+index df480e2319c58d1e61394227134f306f6f993ad1..5c37bbe1456a345bf6fbec9a7883b899e2f0acbc 100644
+--- a/crates/magnetite-command/src/tree.rs
++++ b/crates/magnetite-command/src/tree.rs
+@@ -195,7 +195,7 @@ impl Tree {
+         }
+     }
+ 
+-    fn push(&mut self, node: CommandNode) -> usize {
++    pub(crate) fn push(&mut self, node: CommandNode) -> usize {
+         self.nodes.push(node);
+         self.nodes.len() - 1
+     }
+diff --git a/crates/magnetite-command/src/vanilla.rs b/crates/magnetite-command/src/vanilla.rs
+index 4c43996089a444f39b7cc82d8976e7698d06dfb4..2545040f8e27cedae6c9c46ee34262e8c84bc5e3 100644
+--- a/crates/magnetite-command/src/vanilla.rs
++++ b/crates/magnetite-command/src/vanilla.rs
+@@ -135,6 +135,7 @@ pub fn run(name: &str, c: &mut Ctx) -> Result<i32, CommandError> {
+             c.send(crate::tps::ping(&who.name, own, ms));
+             Ok(ms)
+         }
++        "ferro" => crate::ferro::ferro(c),
+         "scoreboard" => crate::scoreboard::scoreboard(c),
+         "team" => crate::team::team(c),
+         "bossbar" => crate::bossbar_cmd::bossbar(c),
+diff --git a/crates/magnetite-command/tests/complete.rs b/crates/magnetite-command/tests/complete.rs
+index a0bf4afeb71b34f6456928bd5e9dd148c81db010..5314d6c950f73820e0aaff21f4abb62ad5cc0cbb 100644
+--- a/crates/magnetite-command/tests/complete.rs
++++ b/crates/magnetite-command/tests/complete.rs
+@@ -126,6 +126,13 @@ impl Server for Mock {
+     fn world_dir(&self) -> Option<std::path::PathBuf> {
+         Some(self.dir.clone())
+     }
++    fn ferro(&mut self, player: Option<i32>, words: &[&str]) -> Result<(), String> {
++        self.out.push(format!("{player:?} {}", words.join("|")));
++        Ok(())
++    }
++    fn ferro_names(&mut self) -> Vec<String> {
++        vec!["maps/arena".into(), "lobby".into()]
++    }
+     fn attribute_modifiers(&mut self, id: i32, attribute: &str) -> Vec<String> {
+         if id == 1 && attribute == "minecraft:max_health" {
+             vec!["minecraft:boost".into(), "plugin:extra".into()]
+@@ -154,6 +161,7 @@ fn level_trees_match_vanilla_packets() {
+     for level in 0..=4u8 {
+         let mut t = d.tree(level).clone();
+         // Magnetite adds tps, memory and the debug environmentattribute to the vanilla tree.
++        t.remove("ferro");
+         t.remove("tps");
+         t.remove("memory");
+         t.remove("environmentattribute");
+@@ -165,6 +173,31 @@ fn level_trees_match_vanilla_packets() {
+     }
+ }
+ 
++#[test]
++fn the_ferro_command_passes_its_words_on() {
++    let d = Dispatcher::new();
++    let mut m = Mock::new("ferro");
++    let admin = m.player(1, 4);
++    d.execute(&mut m, &admin, "ferro list");
++    d.execute(&mut m, &admin, "ferro instance maps/arena game-1");
++    d.execute(
++        &mut m,
++        &Source::console(),
++        "ferro import old C:/my maps/a b.slime",
++    );
++    let old = "None import|old|C:/my maps/a b.slime";
++    assert_eq!(
++        m.out,
++        ["Some(1) list", "Some(1) instance|maps/arena|game-1", old]
++    );
++    assert_eq!(list(&d, &mut m, &admin, "/ferro load ma"), ["maps/arena"]);
++    assert_eq!(list(&d, &mut m, &admin, "/ferro copy lobby "), strs(&[]));
++    m.out.clear();
++    let guest = m.player(2, 3);
++    d.execute(&mut m, &guest, "ferro delete lobby");
++    assert!(!m.out.iter().any(|line| line.contains("delete|")));
++}
++
+ #[test]
+ fn plugin_nodes_go_to_the_hook_with_offsets() {
+     let d = Dispatcher::new();

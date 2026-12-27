@@ -1,0 +1,3146 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Rishon <33988129+Rishon@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:37:04 +0200
+Subject: [PATCH] Run worlds from shared storage
+
+
+diff --git a/Cargo.lock b/Cargo.lock
+index 6dfac14044fe708f9cffff64d9aa3e5fd26f0f2b..25dccc14f0943db49c655160ad1b3cc6450dd24a 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -2,6 +2,12 @@
+ # It is not intended for manual editing.
+ version = 4
+ 
++[[package]]
++name = "adler2"
++version = "2.0.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
++
+ [[package]]
+ name = "aes"
+ version = "0.9.4"
+@@ -10,7 +16,7 @@ checksum = "fc0fc36d7440d015b45468ba08a21e80e056ebbd014c611c6298bb7503e04bd1"
+ dependencies = [
+  "cipher",
+  "cpubits",
+- "cpufeatures",
++ "cpufeatures 0.3.1",
+ ]
+ 
+ [[package]]
+@@ -78,6 +84,32 @@ version = "1.0.105"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
+ 
++[[package]]
++name = "arc-swap"
++version = "1.9.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "84a22b5d51209f6de83d37a0b33d320acb8da88823e42a94c075140708f032a5"
++dependencies = [
++ "rustversion",
++]
++
++[[package]]
++name = "arcstr"
++version = "1.2.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "03918c3dbd7701a85c6b9887732e2921175f26c350b4563841d0958c21d57e6d"
++
++[[package]]
++name = "async-trait"
++version = "0.1.95"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "1e479a42d1e9018dfd6bc42c7c719078ec5a9f697a53520cbdf076569af6fcf9"
++dependencies = [
++ "proc-macro2",
++ "quote",
++ "syn 3.0.10",
++]
++
+ [[package]]
+ name = "atomic-waker"
+ version = "1.1.2"
+@@ -139,6 +171,15 @@ version = "2.13.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
+ 
++[[package]]
++name = "block-buffer"
++version = "0.10.4"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "3078c7629b62d3f0439517fa394996acacc5cbc91c5a20d8c658e77abd503a71"
++dependencies = [
++ "generic-array",
++]
++
+ [[package]]
+ name = "block-buffer"
+ version = "0.12.2"
+@@ -173,12 +214,33 @@ dependencies = [
+  "syn 3.0.10",
+ ]
+ 
++[[package]]
++name = "btoi"
++version = "0.5.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "3b5ab9db53bcda568284df0fd39f6eac24ad6f7ba7ff1168b9e76eba6576b976"
++dependencies = [
++ "num-traits",
++]
++
++[[package]]
++name = "bufstream"
++version = "0.1.4"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "40e38929add23cdf8a366df9b0e088953150724bcbe5fc330b0d8eb3b328eec8"
++
+ [[package]]
+ name = "bumpalo"
+ version = "3.20.4"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "87a0cf66fd1eb2fb7b822cb78370d82303750809bc6ba855f3f58e517d3238db"
+ 
++[[package]]
++name = "byteorder"
++version = "1.5.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "34fb07aac3b9f547c7af8dc897dfe73c10847b6c71130c364bdd7891d979c816"
++
+ [[package]]
+ name = "bytes"
+ version = "1.12.2"
+@@ -216,7 +278,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "65c35e4b699c7e15ccbe7ee35c005e4fc0a278d22238a2857e6ce2dadeda1b06"
+ dependencies = [
+  "cfg-if",
+- "cpufeatures",
++ "cpufeatures 0.3.1",
+  "rand_core",
+ ]
+ 
+@@ -226,7 +288,7 @@ version = "0.5.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "e8cf2a2c93cd704877c0858356ed03480ff301ee950b43f1cbe4573b088bfa6c"
+ dependencies = [
+- "crypto-common",
++ "crypto-common 0.2.2",
+  "inout",
+ ]
+ 
+@@ -291,6 +353,16 @@ version = "1.0.5"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "1d07550c9036bf2ae0c684c4297d503f838287c83c53686d05370d0e139ae570"
+ 
++[[package]]
++name = "combine"
++version = "4.6.10"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "4975c25ba6a0c525b83d1595ce81a38c8fdfe494c9d54a16d4b5509c57f8dc22"
++dependencies = [
++ "bytes",
++ "memchr",
++]
++
+ [[package]]
+ name = "const-oid"
+ version = "0.10.3"
+@@ -306,6 +378,22 @@ dependencies = [
+  "rustversion",
+ ]
+ 
++[[package]]
++name = "core-foundation"
++version = "0.10.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "b2a6cd9ae233e7f62ba4e9353e81a88df7fc8a5987b8d445b4d90c879bd156f6"
++dependencies = [
++ "core-foundation-sys",
++ "libc",
++]
++
++[[package]]
++name = "core-foundation-sys"
++version = "0.8.7"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "773648b94d0e5d620f64f280777445740e61fe701025087ec8b57f45c791888b"
++
+ [[package]]
+ name = "core_detect"
+ version = "1.0.0"
+@@ -318,6 +406,15 @@ version = "0.1.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "15b85f9c39137c3a891689859392b1bd49812121d0d61c9caf00d46ed5ce06ae"
+ 
++[[package]]
++name = "cpufeatures"
++version = "0.2.17"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "59ed5838eebb26a2bb2e58f6d5b5316989ae9d08bab10e0e6d103e656d1b0280"
++dependencies = [
++ "libc",
++]
++
+ [[package]]
+ name = "cpufeatures"
+ version = "0.3.1"
+@@ -407,6 +504,16 @@ dependencies = [
+  "zeroize",
+ ]
+ 
++[[package]]
++name = "crypto-common"
++version = "0.1.7"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "78c8292055d1c1df0cce5d180393dc8cce0abec0a7102adb6c7b1eef6016d60a"
++dependencies = [
++ "generic-array",
++ "typenum",
++]
++
+ [[package]]
+ name = "crypto-common"
+ version = "0.2.2"
+@@ -444,7 +551,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "94c1aa5a9b7626ed65ac0cf5ea9d4f1547af89017fbac20bd4de40022fff516f"
+ dependencies = [
+  "cfg-if",
+- "cpufeatures",
++ "cpufeatures 0.3.1",
+  "curve25519-dalek-derive",
+  "fiat-crypto",
+  "rustc_version",
+@@ -474,15 +581,36 @@ dependencies = [
+  "zeroize",
+ ]
+ 
++[[package]]
++name = "derive_utils"
++version = "0.16.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "dc05a5d33db20c784f873e84934ad94bb209a090987ac5f62fede2c178234f23"
++dependencies = [
++ "proc-macro2",
++ "quote",
++ "syn 3.0.10",
++]
++
++[[package]]
++name = "digest"
++version = "0.10.7"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "9ed9a281f7bc9b7576e61468ba615a66a5c8cfdff42420a70aa82701a3b1e292"
++dependencies = [
++ "block-buffer 0.10.4",
++ "crypto-common 0.1.7",
++]
++
+ [[package]]
+ name = "digest"
+ version = "0.11.3"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "f1dd6dbb5841937940781866fa1281a1ff7bd3bf827091440879f9994983d5c2"
+ dependencies = [
+- "block-buffer",
++ "block-buffer 0.12.2",
+  "const-oid",
+- "crypto-common",
++ "crypto-common 0.2.2",
+  "ctutils",
+  "zeroize",
+ ]
+@@ -517,7 +645,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
+ dependencies = [
+  "libc",
+- "windows-sys 0.52.0",
++ "windows-sys 0.61.2",
+ ]
+ 
+ [[package]]
+@@ -526,12 +654,31 @@ version = "3.4.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "0b5343afd4a8365a643ac588dab4cf234a190c7f6c88c9f6dd6ffe00837661b7"
+ 
++[[package]]
++name = "fallible-iterator"
++version = "0.2.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "4443176a9f2c162692bd3d352d745ef9413eec5782a80d8fd6f8a1ac692a07f7"
++
+ [[package]]
+ name = "fastrand"
+ version = "2.5.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
+ 
++[[package]]
++name = "ferrofluid"
++version = "0.1.0"
++dependencies = [
++ "anyhow",
++ "crc32fast",
++ "ferrofluid-format",
++ "ferrofluid-store",
++ "serde",
++ "toml",
++ "tracing",
++]
++
+ [[package]]
+ name = "ferrofluid-format"
+ version = "0.1.0"
+@@ -540,6 +687,33 @@ dependencies = [
+  "zstd",
+ ]
+ 
++[[package]]
++name = "ferrofluid-slime"
++version = "0.1.0"
++dependencies = [
++ "zstd",
++]
++
++[[package]]
++name = "ferrofluid-store"
++version = "0.1.0"
++dependencies = [
++ "crc32fast",
++ "libc",
++ "mysql",
++ "rand",
++ "redis",
++ "reqwest",
++ "rusty-s3",
++ "serde",
++ "serde_json",
++ "sha2 0.11.3",
++ "thiserror",
++ "tokio",
++ "tokio-postgres",
++ "windows-sys 0.101.0",
++]
++
+ [[package]]
+ name = "fiat-crypto"
+ version = "0.3.0"
+@@ -558,6 +732,8 @@ version = "1.1.11"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "626d4928326b646e70f65ed36fc7cf9f206bdb68a0019ee7c6b4709da4e084c4"
+ dependencies = [
++ "crc32fast",
++ "miniz_oxide",
+  "zlib-rs",
+ ]
+ 
+@@ -583,6 +759,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "b1f9e3d69d39e4862ffed03ed071a76f9a13ba1d9109d355b0f0aa6b15e393c4"
+ dependencies = [
+  "futures-core",
++ "futures-sink",
+ ]
+ 
+ [[package]]
+@@ -591,6 +768,18 @@ version = "0.3.34"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "92d699e522242e69e3003b94ecc1f960f3a5e015aa7c5d7486e65ad01dd94f5e"
+ 
++[[package]]
++name = "futures-io"
++version = "0.3.34"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "53c0fa8157de1303bfffdaa1cc2a673bfffb60102f76b0ef4441659124373fed"
++
++[[package]]
++name = "futures-sink"
++version = "0.3.34"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "1944426bf7d03f1d14f708785e4b33efd750b36d48a157b836b3efc15ede8e1d"
++
+ [[package]]
+ name = "futures-task"
+ version = "0.3.34"
+@@ -604,7 +793,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "0d50a92467f8ba5dd6e3ee5d4bd04d73ab2e4e1c44474a0674821dfce14b79bc"
+ dependencies = [
+  "futures-core",
++ "futures-io",
++ "futures-sink",
+  "futures-task",
++ "memchr",
+  "pin-project-lite",
+  "slab",
+ ]
+@@ -623,6 +815,16 @@ dependencies = [
+  "windows-sys 0.61.2",
+ ]
+ 
++[[package]]
++name = "generic-array"
++version = "0.14.7"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "85649ca51fd72272d7821adaf274ad91c288277713d9c18820d8499a7ff69e9a"
++dependencies = [
++ "typenum",
++ "version_check",
++]
++
+ [[package]]
+ name = "getrandom"
+ version = "0.2.17"
+@@ -632,10 +834,22 @@ dependencies = [
+  "cfg-if",
+  "js-sys",
+  "libc",
+- "wasi",
++ "wasi 0.11.1+wasi-snapshot-preview1",
+  "wasm-bindgen",
+ ]
+ 
++[[package]]
++name = "getrandom"
++version = "0.3.4"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "899def5c37c4fd7b2664648c28120ecec138e4d395b459e5ca34f9cce2dd77fd"
++dependencies = [
++ "cfg-if",
++ "libc",
++ "r-efi 5.3.0",
++ "wasip2",
++]
++
+ [[package]]
+ name = "getrandom"
+ version = "0.4.3"
+@@ -645,7 +859,7 @@ dependencies = [
+  "cfg-if",
+  "js-sys",
+  "libc",
+- "r-efi",
++ "r-efi 6.0.0",
+  "rand_core",
+  "wasm-bindgen",
+ ]
+@@ -675,7 +889,7 @@ version = "0.13.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "6303bc9732ae41b04cb554b844a762b4115a61bfaa81e3e83050991eeb56863f"
+ dependencies = [
+- "digest",
++ "digest 0.11.3",
+ ]
+ 
+ [[package]]
+@@ -908,6 +1122,36 @@ dependencies = [
+  "hybrid-array",
+ ]
+ 
++[[package]]
++name = "instant-xml"
++version = "0.7.9"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "e0201956651e8e4b5a78978dd2840bbb3797227a262a74f47b3576ef053b53bb"
++dependencies = [
++ "instant-xml-macros",
++ "xmlparser",
++]
++
++[[package]]
++name = "instant-xml-macros"
++version = "0.7.4"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "0f38f6d268cc5e23813c7b2b5bae70317626bf4a95c6de1136b96a221c45148f"
++dependencies = [
++ "proc-macro2",
++ "quote",
++ "syn 3.0.10",
++]
++
++[[package]]
++name = "io-enum"
++version = "1.3.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "f859dc81e05e585e93cfc84dffa4fd068d0651ca229c51bca6101c056b63b93a"
++dependencies = [
++ "derive_utils",
++]
++
+ [[package]]
+ name = "ipnet"
+ version = "2.12.2"
+@@ -926,6 +1170,41 @@ version = "1.0.19"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
+ 
++[[package]]
++name = "jiff"
++version = "1.1.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "9d5393684dfd5427b4d4082e58d89fcbf1d7ed781ccb099fa4abd2274a77c2ec"
++dependencies = [
++ "jiff-core",
++ "jiff-static",
++ "log",
++ "portable-atomic",
++ "portable-atomic-util",
++ "serde_core",
++]
++
++[[package]]
++name = "jiff-core"
++version = "1.1.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "b1f918f02a7e79250969f68b51dd20caaf737427f9d48d66067690338cbce62c"
++dependencies = [
++ "log",
++]
++
++[[package]]
++name = "jiff-static"
++version = "1.1.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "b59343d353d716f83000dd6cb7aad197cdb44001e4ada78d71f93d4e57bb851b"
++dependencies = [
++ "jiff-core",
++ "proc-macro2",
++ "quote",
++ "syn 3.0.10",
++]
++
+ [[package]]
+ name = "jni-sys"
+ version = "0.4.1"
+@@ -997,6 +1276,15 @@ dependencies = [
+  "cc",
+ ]
+ 
++[[package]]
++name = "libredox"
++version = "0.1.25"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "61ff90caf6077a803a240f62fdbe88645a890bbca49ef8174c3cb0404362171d"
++dependencies = [
++ "libc",
++]
++
+ [[package]]
+ name = "linux-raw-sys"
+ version = "0.12.1"
+@@ -1009,6 +1297,15 @@ version = "0.8.3"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab10987290bcefae"
+ 
++[[package]]
++name = "lock_api"
++version = "0.4.14"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "224399e74b87b5f3557511d98dff8b14089b3dadafcab6bb93eab67d3aace965"
++dependencies = [
++ "scopeguard",
++]
++
+ [[package]]
+ name = "lock_api"
+ version = "0.5.0"
+@@ -1037,6 +1334,12 @@ dependencies = [
+  "tracing-subscriber",
+ ]
+ 
++[[package]]
++name = "lru"
++version = "0.18.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "ef9ac18847474e638e3702b76c65d4eb93428471a74778ef0f1be711717f89b5"
++
+ [[package]]
+ name = "lru-slab"
+ version = "0.1.3"
+@@ -1049,6 +1352,9 @@ version = "0.1.0"
+ dependencies = [
+  "anyhow",
+  "crossbeam",
++ "ferrofluid",
++ "ferrofluid-format",
++ "ferrofluid-slime",
+  "magnetite-anvil",
+  "magnetite-api",
+  "magnetite-block",
+@@ -1068,14 +1374,14 @@ dependencies = [
+  "magnetite-world",
+  "magnetite-worldgen",
+  "mimalloc",
+- "parking_lot",
++ "parking_lot 0.13.0",
+  "rand",
+  "rsa",
+  "rustyline",
+  "serde",
+  "serde_json",
+- "sha1",
+- "sha2",
++ "sha1 0.11.0",
++ "sha2 0.11.3",
+  "tokio",
+  "toml",
+  "tracing",
+@@ -1096,7 +1402,7 @@ dependencies = [
+  "magnetite-light",
+  "magnetite-nbt",
+  "magnetite-world",
+- "parking_lot",
++ "parking_lot 0.13.0",
+  "tracing",
+ ]
+ 
+@@ -1134,7 +1440,7 @@ dependencies = [
+  "magnetite-nbt",
+  "magnetite-world",
+  "magnetite-worldgen",
+- "parking_lot",
++ "parking_lot 0.13.0",
+  "rayon",
+  "tracing",
+ ]
+@@ -1202,7 +1508,7 @@ dependencies = [
+  "crossbeam",
+  "jni-sys",
+  "libloading",
+- "parking_lot",
++ "parking_lot 0.13.0",
+  "tracing",
+ ]
+ 
+@@ -1211,7 +1517,7 @@ name = "magnetite-lattice"
+ version = "0.1.0"
+ dependencies = [
+  "magnetite-world",
+- "parking_lot",
++ "parking_lot 0.13.0",
+  "proptest",
+ ]
+ 
+@@ -1230,7 +1536,7 @@ version = "0.1.0"
+ dependencies = [
+  "libloading",
+  "magnetite-api",
+- "parking_lot",
++ "parking_lot 0.13.0",
+  "thiserror",
+  "tracing",
+  "uuid",
+@@ -1257,14 +1563,14 @@ dependencies = [
+  "magnetite-protocol",
+  "magnetite-text",
+  "md-5",
+- "parking_lot",
++ "parking_lot 0.13.0",
+  "rand",
+  "reqwest",
+  "rsa",
+  "serde",
+  "serde_json",
+- "sha1",
+- "sha2",
++ "sha1 0.11.0",
++ "sha2 0.11.3",
+  "tokio",
+  "tracing",
+  "uuid",
+@@ -1311,7 +1617,7 @@ dependencies = [
+  "magnetite-data",
+  "magnetite-nbt",
+  "magnetite-protocol",
+- "parking_lot",
++ "parking_lot 0.13.0",
+  "serde_json",
+ ]
+ 
+@@ -1345,7 +1651,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "69b6441f590336821bb897fb28fc622898ccceb1d6cea3fde5ea86b090c4de98"
+ dependencies = [
+  "cfg-if",
+- "digest",
++ "digest 0.11.3",
+ ]
+ 
+ [[package]]
+@@ -1363,6 +1669,16 @@ dependencies = [
+  "libmimalloc-sys",
+ ]
+ 
++[[package]]
++name = "miniz_oxide"
++version = "0.9.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "b63fbc4a50860e98e7b2aa7804ded1db5cbc3aff9193adaff57a6931bf7c4b4c"
++dependencies = [
++ "adler2",
++ "simd-adler32",
++]
++
+ [[package]]
+ name = "mio"
+ version = "1.2.5"
+@@ -1370,10 +1686,69 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "20521a903f02b0a573cd6840e9d0a5a0cc043d361fe924092cd70f8556cc9c4a"
+ dependencies = [
+  "libc",
+- "wasi",
++ "wasi 0.11.1+wasi-snapshot-preview1",
+  "windows-sys 0.61.2",
+ ]
+ 
++[[package]]
++name = "mysql"
++version = "28.0.4"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "ca3de8a73b7c70f76dbcdd4b6abc9b53bbb6c4f7bd6c79d8e8a7ea2157c02487"
++dependencies = [
++ "arc-swap",
++ "bufstream",
++ "bytes",
++ "crossbeam-queue",
++ "crossbeam-utils",
++ "flate2",
++ "io-enum",
++ "libc",
++ "lru",
++ "mysql_common",
++ "named_pipe",
++ "pem",
++ "percent-encoding",
++ "socket2",
++ "twox-hash",
++ "url",
++]
++
++[[package]]
++name = "mysql_common"
++version = "0.37.3"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "0f27695f286b461da077b8c2f72f47feaa04ce3c3f9c0976257410e90e21208a"
++dependencies = [
++ "base64 0.22.1",
++ "bitflags",
++ "btoi",
++ "byteorder",
++ "bytes",
++ "crc32fast",
++ "flate2",
++ "getrandom 0.3.4",
++ "num-bigint",
++ "num-traits",
++ "regex",
++ "saturating",
++ "serde",
++ "serde_json",
++ "sha1 0.10.7",
++ "sha2 0.10.9",
++ "thiserror",
++ "uuid",
++]
++
++[[package]]
++name = "named_pipe"
++version = "0.4.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "ad9c443cce91fc3e12f017290db75dde490d685cdaaf508d7159d7cf41f0eb2b"
++dependencies = [
++ "winapi",
++]
++
+ [[package]]
+ name = "nix"
+ version = "0.31.4"
+@@ -1396,17 +1771,54 @@ dependencies = [
+ ]
+ 
+ [[package]]
+-name = "num-traits"
+-version = "0.2.19"
++name = "num-bigint"
++version = "0.4.8"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "071dfc062690e90b734c0b2273ce72ad0ffa95f0c74596bc250dcfd960262841"
++checksum = "c89e69e7e0f03bea5ef08013795c25018e101932225a656383bd384495ecc367"
+ dependencies = [
+- "autocfg",
++ "num-integer",
++ "num-traits",
+ ]
+ 
+ [[package]]
+-name = "once_cell"
+-version = "1.21.4"
++name = "num-integer"
++version = "0.1.47"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "7ce2d95d4b3734dc35aa2f45e1aa22cd416814592a4f9d9205e11affd5b8e10b"
++dependencies = [
++ "num-traits",
++]
++
++[[package]]
++name = "num-traits"
++version = "0.2.19"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "071dfc062690e90b734c0b2273ce72ad0ffa95f0c74596bc250dcfd960262841"
++dependencies = [
++ "autocfg",
++]
++
++[[package]]
++name = "objc2-core-foundation"
++version = "0.3.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "2a180dd8642fa45cdb7dd721cd4c11b1cadd4929ce112ebd8b9f5803cc79d536"
++dependencies = [
++ "bitflags",
++]
++
++[[package]]
++name = "objc2-system-configuration"
++version = "0.3.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "7216bd11cbda54ccabcab84d523dc93b858ec75ecfb3a7d89513fa22464da396"
++dependencies = [
++ "objc2-core-foundation",
++]
++
++[[package]]
++name = "once_cell"
++version = "1.21.4"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
+ 
+@@ -1416,14 +1828,43 @@ version = "1.70.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
+ 
++[[package]]
++name = "openssl-probe"
++version = "0.2.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "7e036b411754132fd6b74e94b74e9a13c5cf606fa93d1885c35860d3060820b1"
++
++[[package]]
++name = "parking_lot"
++version = "0.12.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "93857453250e3077bd71ff98b6a65ea6621a19bb0f559a85248955ac12c45a1a"
++dependencies = [
++ "lock_api 0.4.14",
++ "parking_lot_core 0.9.12",
++]
++
+ [[package]]
+ name = "parking_lot"
+ version = "0.13.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "a9cf937ca4e1d0b7578784559063422fc39ae7c5a00f02471f2614d5486fd226"
+ dependencies = [
+- "lock_api",
+- "parking_lot_core",
++ "lock_api 0.5.0",
++ "parking_lot_core 0.10.0",
++]
++
++[[package]]
++name = "parking_lot_core"
++version = "0.9.12"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "2621685985a2ebf1c516881c026032ac7deafcda1a2c9b7850dc81e3dfcb64c1"
++dependencies = [
++ "cfg-if",
++ "libc",
++ "redox_syscall 0.5.18",
++ "smallvec",
++ "windows-link 0.2.1",
+ ]
+ 
+ [[package]]
+@@ -1433,11 +1874,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "9cfff060068cc18aa7815010fcaf80c68c7fb9e85fc7f5c0f9bf142c21d19826"
+ dependencies = [
+  "libc",
+- "redox_syscall",
++ "redox_syscall 0.9.5",
+  "smallvec",
+  "windows-link 0.2.1",
+ ]
+ 
++[[package]]
++name = "pem"
++version = "4.0.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "2562f7914a879222f3cd7641f89ed8f7f0d9784cd17252fb6ca092e7eab03560"
++dependencies = [
++ "base64 0.23.1",
++ "serde_core",
++]
++
+ [[package]]
+ name = "pem-rfc7468"
+ version = "1.0.0"
+@@ -1453,6 +1904,25 @@ version = "2.3.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
+ 
++[[package]]
++name = "phf"
++version = "0.13.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "c1562dc717473dbaa4c1f85a36410e03c047b2e7df7f45ee938fbef64ae7fadf"
++dependencies = [
++ "phf_shared",
++ "serde",
++]
++
++[[package]]
++name = "phf_shared"
++version = "0.13.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "e57fef6bc5981e38c2ce2d63bfa546861309f875b8a75f092d1d54ae2d64f266"
++dependencies = [
++ "siphasher",
++]
++
+ [[package]]
+ name = "pin-project-lite"
+ version = "0.2.18"
+@@ -1485,6 +1955,50 @@ version = "0.3.34"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
+ 
++[[package]]
++name = "portable-atomic"
++version = "1.15.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "05c8b63e8d9609db387f0324918f81d68fe27748f084ef092fb35954d0539a85"
++
++[[package]]
++name = "portable-atomic-util"
++version = "0.2.8"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "10ab3eb7f3becc3a1cbc4f2c6f20267996cfc1a6467a873763411b136a122715"
++dependencies = [
++ "portable-atomic",
++]
++
++[[package]]
++name = "postgres-protocol"
++version = "0.6.13"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "66fa7b6325c7a79f4910bff926c57c858fd5fcd64ce0d8e8da19ab0719466ce0"
++dependencies = [
++ "base64 0.23.1",
++ "byteorder",
++ "bytes",
++ "fallible-iterator",
++ "hmac",
++ "md-5",
++ "memchr",
++ "rand",
++ "sha2 0.11.3",
++ "stringprep",
++]
++
++[[package]]
++name = "postgres-types"
++version = "0.2.15"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "3902ad2ac8331c9df9985aeeb2f8b194fbbdae9d9ad5f00c33e9cf6aa1536a08"
++dependencies = [
++ "bytes",
++ "fallible-iterator",
++ "postgres-protocol",
++]
++
+ [[package]]
+ name = "potential_utf"
+ version = "0.1.6"
+@@ -1591,7 +2105,7 @@ dependencies = [
+  "once_cell",
+  "socket2",
+  "tracing",
+- "windows-sys 0.52.0",
++ "windows-sys 0.61.2",
+ ]
+ 
+ [[package]]
+@@ -1603,6 +2117,12 @@ dependencies = [
+  "proc-macro2",
+ ]
+ 
++[[package]]
++name = "r-efi"
++version = "5.3.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "69cdb34c158ceb288df11e18b4bd39de994f6657d83847bdffdbd7f346754b0f"
++
+ [[package]]
+ name = "r-efi"
+ version = "6.0.0"
+@@ -1664,6 +2184,33 @@ dependencies = [
+  "crossbeam-utils",
+ ]
+ 
++[[package]]
++name = "redis"
++version = "1.8.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "6643a5433313aed133ba2ef16d3511b4c28b6f2ba10441cd3099d3ff014d29d1"
++dependencies = [
++ "arcstr",
++ "combine",
++ "itoa",
++ "percent-encoding",
++ "rustls",
++ "rustls-native-certs",
++ "ryu",
++ "socket2",
++ "url",
++ "xxhash-rust",
++]
++
++[[package]]
++name = "redox_syscall"
++version = "0.5.18"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "ed2bf2547551a7053d6fdfafda3f938979645c44812fbfcda098faae3f1a362d"
++dependencies = [
++ "bitflags",
++]
++
+ [[package]]
+ name = "redox_syscall"
+ version = "0.9.5"
+@@ -1673,6 +2220,18 @@ dependencies = [
+  "bitflags",
+ ]
+ 
++[[package]]
++name = "regex"
++version = "1.13.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "9807af0e638c12e753aa1b4e601791bf2a8f71274023c8bbeec12fc149950857"
++dependencies = [
++ "aho-corasick",
++ "memchr",
++ "regex-automata",
++ "regex-syntax",
++]
++
+ [[package]]
+ name = "regex-automata"
+ version = "0.4.19"
+@@ -1698,7 +2257,9 @@ checksum = "eddd3ca559203180a307f12d114c268abf583f59b03cb906fd0b3ff8646c1147"
+ dependencies = [
+  "base64 0.22.1",
+  "bytes",
++ "futures-channel",
+  "futures-core",
++ "futures-util",
+  "http",
+  "http-body",
+  "http-body-util",
+@@ -1750,14 +2311,14 @@ checksum = "23e77fd77e0dea28b3011fd62d15445b7de7959333b0276d930e03be0f755699"
+ dependencies = [
+  "const-oid",
+  "crypto-bigint",
+- "crypto-common",
++ "crypto-common 0.2.2",
+  "crypto-primes",
+- "digest",
++ "digest 0.11.3",
+  "hmac",
+  "pkcs1",
+  "pkcs8",
+  "rand_core",
+- "sha2",
++ "sha2 0.11.3",
+  "signature",
+  "spki",
+  "zeroize",
+@@ -1788,7 +2349,7 @@ dependencies = [
+  "errno",
+  "libc",
+  "linux-raw-sys",
+- "windows-sys 0.52.0",
++ "windows-sys 0.61.2",
+ ]
+ 
+ [[package]]
+@@ -1805,6 +2366,18 @@ dependencies = [
+  "zeroize",
+ ]
+ 
++[[package]]
++name = "rustls-native-certs"
++version = "0.8.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "4a073f5dc7469f984c52ad2752b63b0807745133b6de880b7b64c1ac4c48aec4"
++dependencies = [
++ "openssl-probe",
++ "rustls-pki-types",
++ "schannel",
++ "security-framework",
++]
++
+ [[package]]
+ name = "rustls-pki-types"
+ version = "1.16.0"
+@@ -1844,6 +2417,21 @@ dependencies = [
+  "wait-timeout",
+ ]
+ 
++[[package]]
++name = "rusty-s3"
++version = "0.12.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "7c091b4ca9c4d51c1a959fa746cc74f5a612a2242070a4ae7b14e22b04c71f8c"
++dependencies = [
++ "hmac",
++ "instant-xml",
++ "jiff",
++ "percent-encoding",
++ "sha2 0.11.3",
++ "url",
++ "zeroize",
++]
++
+ [[package]]
+ name = "rustyline"
+ version = "19.0.0"
+@@ -1868,6 +2456,18 @@ version = "1.0.23"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
+ 
++[[package]]
++name = "saturating"
++version = "0.1.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "ece8e78b2f38ec51c51f5d475df0a7187ba5111b2a28bdc761ee05b075d40a71"
++
++[[package]]
++name = "schannel"
++version = "0.1.31"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "9d6a5ee0111f29595ffb95fc780133e0761a4482075b081b45b35a75aa526078"
++
+ [[package]]
+ name = "scoped-tls"
+ version = "1.0.1"
+@@ -1880,6 +2480,29 @@ version = "1.2.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
+ 
++[[package]]
++name = "security-framework"
++version = "3.7.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "b7f4bc775c73d9a02cde8bf7b2ec4c9d12743edf609006c7facc23998404cd1d"
++dependencies = [
++ "bitflags",
++ "core-foundation",
++ "core-foundation-sys",
++ "libc",
++ "security-framework-sys",
++]
++
++[[package]]
++name = "security-framework-sys"
++version = "2.17.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "6ce2691df843ecc5d231c0b14ece2acc3efb62c0a398c7e1d875f3983ce020e3"
++dependencies = [
++ "core-foundation-sys",
++ "libc",
++]
++
+ [[package]]
+ name = "semver"
+ version = "1.0.28"
+@@ -1960,6 +2583,17 @@ dependencies = [
+  "serde",
+ ]
+ 
++[[package]]
++name = "sha1"
++version = "0.10.7"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "a978451301f4db1d02937a4ab3ccce137717b81826e79b7d49ffe3244a13c3b8"
++dependencies = [
++ "cfg-if",
++ "cpufeatures 0.2.17",
++ "digest 0.10.7",
++]
++
+ [[package]]
+ name = "sha1"
+ version = "0.11.0"
+@@ -1967,8 +2601,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "aacc4cc499359472b4abe1bf11d0b12e688af9a805fa5e3016f9a386dc2d0214"
+ dependencies = [
+  "cfg-if",
+- "cpufeatures",
+- "digest",
++ "cpufeatures 0.3.1",
++ "digest 0.11.3",
++]
++
++[[package]]
++name = "sha2"
++version = "0.10.9"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "a7507d819769d01a365ab707794a4084392c824f54a7a6a7862f8c3d0892b283"
++dependencies = [
++ "cfg-if",
++ "cpufeatures 0.2.17",
++ "digest 0.10.7",
+ ]
+ 
+ [[package]]
+@@ -1978,8 +2623,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "820083d430c52864bf834423fc988cbcf61685d6f9d22a765a64e3f6cfe3521c"
+ dependencies = [
+  "cfg-if",
+- "cpufeatures",
+- "digest",
++ "cpufeatures 0.3.1",
++ "digest 0.11.3",
+ ]
+ 
+ [[package]]
+@@ -2003,7 +2648,7 @@ version = "3.0.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "28d567dcbaf0049cb8ac2608a76cd95ff9e4412e1899d389ee400918ca7537f5"
+ dependencies = [
+- "digest",
++ "digest 0.11.3",
+  "rand_core",
+ ]
+ 
+@@ -2013,6 +2658,12 @@ version = "0.3.10"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "3a219298ac11a56ea9a6d2120044824d6f01aeb034955e7af7bc16858527deea"
+ 
++[[package]]
++name = "siphasher"
++version = "1.0.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "cec46f711611ccc34f2e73b2c8a1ae785dc993c84467a374c7f9f70cc30acfb5"
++
+ [[package]]
+ name = "slab"
+ version = "0.4.12"
+@@ -2051,6 +2702,17 @@ version = "1.2.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
+ 
++[[package]]
++name = "stringprep"
++version = "0.1.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "7b4df3d392d81bd458a8a621b8bffbd2302a12ffe288a9d931670948749463b1"
++dependencies = [
++ "unicode-bidi",
++ "unicode-normalization",
++ "unicode-properties",
++]
++
+ [[package]]
+ name = "strsim"
+ version = "0.11.1"
+@@ -2115,7 +2777,7 @@ dependencies = [
+  "getrandom 0.4.3",
+  "once_cell",
+  "rustix",
+- "windows-sys 0.52.0",
++ "windows-sys 0.61.2",
+ ]
+ 
+ [[package]]
+@@ -2189,6 +2851,32 @@ dependencies = [
+  "syn 3.0.10",
+ ]
+ 
++[[package]]
++name = "tokio-postgres"
++version = "0.7.19"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "fe2abe36f278f336bb3c4204c0e700afe15769872a68df39d4c1351e33a2cf69"
++dependencies = [
++ "async-trait",
++ "byteorder",
++ "bytes",
++ "fallible-iterator",
++ "futures-channel",
++ "futures-util",
++ "log",
++ "parking_lot 0.12.5",
++ "percent-encoding",
++ "phf",
++ "pin-project-lite",
++ "postgres-protocol",
++ "postgres-types",
++ "rand",
++ "socket2",
++ "tokio",
++ "tokio-util",
++ "whoami",
++]
++
+ [[package]]
+ name = "tokio-rustls"
+ version = "0.26.6"
+@@ -2199,6 +2887,20 @@ dependencies = [
+  "tokio",
+ ]
+ 
++[[package]]
++name = "tokio-util"
++version = "0.7.20"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "e464cf451ba96ebfc6f9b6542f17ee8b8956e33f1e40d9690624e59d7a7f8a4b"
++dependencies = [
++ "bytes",
++ "futures-core",
++ "futures-sink",
++ "libc",
++ "pin-project-lite",
++ "tokio",
++]
++
+ [[package]]
+ name = "toml"
+ version = "1.2.3+spec-1.1.0"
+@@ -2362,6 +3064,12 @@ version = "0.2.5"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
+ 
++[[package]]
++name = "twox-hash"
++version = "2.1.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "86a801b3cea342a06d468c8710662aa29e5e05e4f5c0d62f00bbb7f2ad7941c2"
++
+ [[package]]
+ name = "typed-path"
+ version = "0.13.0"
+@@ -2380,12 +3088,33 @@ version = "0.1.4"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "eaea85b334db583fe3274d12b4cd1880032beab409c0d774be044d4480ab9a94"
+ 
++[[package]]
++name = "unicode-bidi"
++version = "0.3.18"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "5c1cb5db39152898a79168971543b1cb5020dff7fe43c8dc468b0885f5e29df5"
++
+ [[package]]
+ name = "unicode-ident"
+ version = "1.0.27"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
+ 
++[[package]]
++name = "unicode-normalization"
++version = "0.1.26"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "75cd3fb03d5288b3ba9a1ee103ac7e9cbb59f0b03d64f8ddfcc04dd42758a85d"
++dependencies = [
++ "tinyvec",
++]
++
++[[package]]
++name = "unicode-properties"
++version = "0.1.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "993ad287eb20e8ba755312801cfe1413e0f25d604075863acaddca10b04c1833"
++
+ [[package]]
+ name = "unicode-segmentation"
+ version = "1.13.3"
+@@ -2455,6 +3184,12 @@ version = "0.1.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "ba73ea9cf16a25df0c8caa16c51acb937d5712a8429db78a3ee29d5dcacd3a65"
+ 
++[[package]]
++name = "version_check"
++version = "0.9.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
++
+ [[package]]
+ name = "wait-timeout"
+ version = "0.2.1"
+@@ -2479,6 +3214,33 @@ version = "0.11.1+wasi-snapshot-preview1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "ccf3ec651a847eb01de73ccad15eb7d99f80485de043efb2f370cd654f4ea44b"
+ 
++[[package]]
++name = "wasi"
++version = "0.14.7+wasi-0.2.4"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "883478de20367e224c0090af9cf5f9fa85bed63a95c1abf3afc5c083ebc06e8c"
++dependencies = [
++ "wasip2",
++]
++
++[[package]]
++name = "wasip2"
++version = "1.0.4+wasi-0.2.12"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "b67efb37e106e55ce722a510d6b5f9c17f083e5fc79afc2badeb12cc313d9487"
++dependencies = [
++ "wit-bindgen",
++]
++
++[[package]]
++name = "wasite"
++version = "1.0.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "66fe902b4a6b8028a753d5424909b764ccf79b7a209eac9bf97e59cda9f71a42"
++dependencies = [
++ "wasi 0.14.7+wasi-0.2.4",
++]
++
+ [[package]]
+ name = "wasm-bindgen"
+ version = "0.2.130"
+@@ -2563,6 +3325,41 @@ dependencies = [
+  "rustls-pki-types",
+ ]
+ 
++[[package]]
++name = "whoami"
++version = "2.1.3"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "626c4bac6755d76ffc12cb01b2eac751db1996b9e0041de9aa02c8c211ddc82c"
++dependencies = [
++ "libc",
++ "libredox",
++ "objc2-system-configuration",
++ "wasite",
++ "web-sys",
++]
++
++[[package]]
++name = "winapi"
++version = "0.3.9"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "5c839a674fcd7a98952e593242ea400abe93992746761e38641405d28b00f419"
++dependencies = [
++ "winapi-i686-pc-windows-gnu",
++ "winapi-x86_64-pc-windows-gnu",
++]
++
++[[package]]
++name = "winapi-i686-pc-windows-gnu"
++version = "0.4.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "ac3b87c63620426dd9b991e5ce0329eff545bccbbb34f3be09ff6fb6ab51b7b6"
++
++[[package]]
++name = "winapi-x86_64-pc-windows-gnu"
++version = "0.4.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "712e227841d057c1ee1cd2fb22fa7e5a5461ae8e48fa2ca79ec42cfc1931183f"
++
+ [[package]]
+ name = "windows-core"
+ version = "0.100.0"
+@@ -2734,6 +3531,12 @@ dependencies = [
+  "memchr",
+ ]
+ 
++[[package]]
++name = "wit-bindgen"
++version = "0.57.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
++
+ [[package]]
+ name = "writeable"
+ version = "0.6.4"
+@@ -2751,16 +3554,28 @@ dependencies = [
+  "zeroize",
+ ]
+ 
++[[package]]
++name = "xmlparser"
++version = "0.13.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "66fee0b777b0f5ac1c69bb06d361268faafa61cd4682ae064a171c16c433e9e4"
++
+ [[package]]
+ name = "xtask"
+ version = "0.1.0"
+ dependencies = [
+  "anyhow",
+  "clap",
+- "sha2",
++ "sha2 0.11.3",
+  "zip",
+ ]
+ 
++[[package]]
++name = "xxhash-rust"
++version = "0.8.21"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "40de123dbb523ebcc00d61ec01840ad192578afc378d859f3429caa38308fad5"
++
+ [[package]]
+ name = "yoke"
+ version = "0.8.4"
+diff --git a/Cargo.toml b/Cargo.toml
+index afa1a4c262ce2acb412f33610b37df685b41a278..e96f3a50b7a1739d4406ae341154c04db3a30706 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -42,7 +42,9 @@ protocol = 779
+ data-version = 5141
+ 
+ [workspace.dependencies]
++ferrofluid = { path = "../crates/ferrofluid" }
+ ferrofluid-format = { path = "../crates/ferrofluid-format" }
++ferrofluid-slime = { path = "../crates/ferrofluid-slime" }
+ # internal
+ magnetite-nbt = { path = "crates/magnetite-nbt" }
+ magnetite-text = { path = "crates/magnetite-text" }
+diff --git a/crates/magnetite/Cargo.toml b/crates/magnetite/Cargo.toml
+index c0ac62fc45db5054bde86309f1390a239f53b459..88622b75f7722cbc0905bfa42c91eeed8d95f6ab 100644
+--- a/crates/magnetite/Cargo.toml
++++ b/crates/magnetite/Cargo.toml
+@@ -8,6 +8,9 @@ rust-version.workspace = true
+ authors.workspace = true
+ 
+ [dependencies]
++ferrofluid.workspace = true
++ferrofluid-format.workspace = true
++ferrofluid-slime.workspace = true
+ magnetite-data.workspace = true
+ magnetite-protocol.workspace = true
+ magnetite-text.workspace = true
+diff --git a/crates/magnetite/src/commands.rs b/crates/magnetite/src/commands.rs
+index 5b2d2631fdc0ac25d3548cc59e21faa9a20801fc..b9f5b898c2b62af3b913930caac400c48b8c5ce7 100644
+--- a/crates/magnetite/src/commands.rs
++++ b/crates/magnetite/src/commands.rs
+@@ -1391,6 +1391,14 @@ impl Server for Host<'_> {
+         }
+     }
+ 
++    fn ferro(&mut self, player: Option<i32>, words: &[&str]) -> Result<(), String> {
++        crate::ferro::command(player, words)
++    }
++
++    fn ferro_names(&mut self) -> Vec<String> {
++        crate::ferro::names()
++    }
++
+     fn world_dir(&self) -> Option<std::path::PathBuf> {
+         Some(self.game.store.root.clone())
+     }
+diff --git a/crates/magnetite/src/ferro.rs b/crates/magnetite/src/ferro.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..fd9bc1684e2d475d244db6e19ce9f0375f1f7e4c
+--- /dev/null
++++ b/crates/magnetite/src/ferro.rs
+@@ -0,0 +1,570 @@
++// Runs the stored worlds of Ferrofluid for commands and plugins.
++
++use crate::ferro_files::{self, Made};
++use crate::game::Game;
++use crate::host::GameHost;
++use crate::worlds::{Creator, Env, WorldDef, folder_of_key, unwrap, valid_key};
++use anyhow::Context;
++use ferrofluid::{Hub, Settings};
++use magnetite_api::ferrofluid::{StoredAnswer, StoredAsk, StoredCallback};
++use magnetite_api::world::WorldId;
++use magnetite_data::dims;
++use magnetite_jvm::wire::{WireReader, WireWriter};
++use magnetite_jvm::{JvmConfig, launcher};
++use magnetite_nbt::Tag;
++use magnetite_protocol::packets::play::SystemChat;
++use magnetite_text::{Component, NamedColor};
++use parking_lot::{Mutex, RwLock};
++use std::collections::HashMap;
++use std::path::{Path, PathBuf};
++use std::sync::atomic::{AtomicI64, Ordering};
++use std::sync::{Arc, OnceLock};
++
++static CURRENT: RwLock<Option<Arc<Ferro>>> = RwLock::new(None);
++
++// The dimensions every server has.
++const OWN: [&str; 3] = ["overworld", "the_nether", "the_end"];
++
++struct Ferro {
++    hub: Arc<Hub>,
++    // Set once the game runs.
++    host: OnceLock<Arc<GameHost>>,
++    settings: Settings,
++    // The folder of the main world.
++    root: PathBuf,
++    // The folder of the server.
++    dir: PathBuf,
++    // Names for command completion.
++    names: Mutex<Vec<String>>,
++    java: Mutex<Java>,
++}
++
++// What waits for Java, which only hears about it when it asks.
++#[derive(Default)]
++struct Java {
++    // Worlds came or went.
++    changed: bool,
++    answers: Vec<(i64, Result<Answer, String>)>,
++    unloads: Vec<(i64, u8)>,
++    replies: HashMap<i64, Reply>,
++}
++
++/// What somebody wants done with the stored worlds.
++#[derive(Debug, Clone)]
++pub(crate) enum Ask {
++    List,
++    Load {
++        world: String,
++    },
++    Instance {
++        template: String,
++        world: String,
++    },
++    Unload {
++        world: String,
++    },
++    /// Waits until an unloaded world is stored.
++    Settle {
++        world: String,
++    },
++    Copy {
++        from: String,
++        to: String,
++    },
++    Delete {
++        world: String,
++    },
++    Import {
++        path: PathBuf,
++        world: String,
++    },
++    Export {
++        world: String,
++        path: PathBuf,
++    },
++}
++
++/// How an ask ended when it worked.
++#[derive(Debug, Clone)]
++pub(crate) enum Answer {
++    Done,
++    /// Something a person should know.
++    Note(String),
++    World(u8),
++    Names(Vec<String>),
++}
++
++type Reply = Box<dyn FnOnce(&mut Game, Result<Answer, String>) + Send>;
++
++fn current() -> Result<Arc<Ferro>, String> {
++    let current = CURRENT.read().clone();
++    current.ok_or_else(|| "the stored worlds are closed".into())
++}
++
++/// Opens the storage named in ferrofluid.toml.
++pub(crate) fn start(config: &crate::Config) -> anyhow::Result<()> {
++    let settings = Settings::read(&config.server_dir)?;
++    let java = || {
++        let home = (!config.java_home.is_empty()).then(|| config.java_home.clone().into());
++        let jvm = JvmConfig {
++            java_home: home,
++            ..JvmConfig::default()
++        };
++        jvm.home().map(|home| launcher(&home))
++    };
++    let java = settings.needs_java().then(java).flatten();
++    let hub = settings.open(&config.server_dir, java)?;
++    *CURRENT.write() = Some(Arc::new(Ferro {
++        hub,
++        host: OnceLock::new(),
++        settings,
++        root: config.server_dir.join(&config.level_name),
++        dir: config.server_dir.clone(),
++        names: Mutex::default(),
++        java: Mutex::default(),
++    }));
++    Ok(())
++}
++
++/// Stores every world again. The server must have closed its files.
++pub(crate) fn finish() {
++    let last = CURRENT.write().take();
++    if let Some(ferro) = last {
++        ferro.hub.finish();
++    }
++}
++
++/// Loads the worlds a server starts with.
++pub(crate) fn load_first(game: &mut Game) {
++    let Ok(ferro) = current() else {
++        return;
++    };
++    let _ = ferro.host.set(game.host.clone());
++    for world in &ferro.settings.load {
++        let done = ferro
++            .bring(None, world)
++            .and_then(|()| open(&ferro, game, world));
++        if let Err(e) = done {
++            tracing::error!("cannot load the stored world {world}: {e}");
++        }
++    }
++}
++
++/// Hands a world back to the storage once its files are closed.
++pub(crate) fn unloaded(root: &Path, key: &str) {
++    if let Ok(ferro) = current() {
++        ferro.hub.unloaded(&root.join(folder_of_key(key)));
++        ferro.java.lock().changed = true;
++    }
++}
++
++/// The names of the stored worlds as of the last look.
++pub(crate) fn names() -> Vec<String> {
++    let Ok(ferro) = current() else {
++        return Vec::new();
++    };
++    let known = ferro.names.lock().clone();
++    let hub = ferro.hub.clone();
++    hub.later(move |hub| {
++        if let Ok(names) = hub.list() {
++            *ferro.names.lock() = names;
++        }
++    });
++    known
++}
++
++fn key_of(world: &str) -> String {
++    format!("minecraft:{world}")
++}
++
++fn check(world: &str) -> Result<(), String> {
++    if !valid_key(&key_of(world)) || OWN.contains(&world) {
++        return Err(format!(
++            "{world} is not a name for a stored world, use lower case letters, digits, _ - . and /"
++        ));
++    }
++    Ok(())
++}
++
++impl Ferro {
++    fn folder(&self, world: &str) -> PathBuf {
++        self.root.join(folder_of_key(&key_of(world)))
++    }
++
++    // Brings the files of a world into its folder. A template gives a copy that is not saved.
++    fn bring(&self, template: Option<&str>, world: &str) -> Result<(), String> {
++        check(world)?;
++        let folder = self.folder(world);
++        let done = match template {
++            Some(template) => self.hub.instance(template, &folder),
++            None => self.hub.load(world, &folder),
++        };
++        done.map_err(|e| format!("{e:#}"))
++    }
++
++    // A path a person wrote, seen from the server folder.
++    fn path(&self, path: &Path) -> PathBuf {
++        self.dir.join(path)
++    }
++}
++
++// Opens a world whose files are in place.
++fn open(ferro: &Ferro, game: &mut Game, world: &str) -> Result<Answer, String> {
++    let key = key_of(world);
++    let creator = Creator {
++        env: env_of(game, &key),
++        name: world.to_owned(),
++        key,
++        seed: 0,
++        kind: "normal".into(),
++        settings: String::new(),
++        structures: true,
++        hardcore: false,
++        plugin: 0,
++    };
++    let taken = |d: &WorldDef| d.name.eq_ignore_ascii_case(world);
++    let made = if game.worlds.defs.values().any(taken) {
++        Err("a world with this name runs already".to_owned())
++    } else {
++        let made = game.plugin_create_world(&creator);
++        made.map_err(|e| format!("the server could not open the world, code {e}"))
++    };
++    match made {
++        Ok(made) => {
++            ferro.java.lock().changed = true;
++            Ok(Answer::World(made.id))
++        }
++        Err(e) => {
++            ferro.hub.unloaded(&ferro.folder(world));
++            Err(e)
++        }
++    }
++}
++
++// The kind of a world from its saved settings.
++fn env_of(game: &Game, key: &str) -> Env {
++    let path = folder_of_key(key) + "/data/minecraft/world_gen_settings.dat";
++    let saved = unwrap(game.store.files.read(&game.store.root.join(path)));
++    let named = |stem: &str| {
++        let dims = saved
++            .as_ref()?
++            .get("dimensions")
++            .and_then(Tag::as_compound)?;
++        dims.contains_key(stem).then_some(())
++    };
++    [Env::Normal, Env::Nether, Env::End]
++        .into_iter()
++        .find(|e| named(e.stem()).is_some())
++        .unwrap_or(Env::Normal)
++}
++
++/// Does what is asked for and gives the answer on the server thread.
++pub(crate) fn ask(ask: Ask, reply: Reply) -> Result<(), String> {
++    let ferro = current()?;
++    let host = ferro
++        .host
++        .get()
++        .ok_or("the server is still starting")?
++        .clone();
++    if let Ask::Unload { world } = ask {
++        let errand = move |g: &mut Game| unload(&ferro, g, &world, reply);
++        host.errands.push(Box::new(errand));
++        return Ok(());
++    }
++    let hub = ferro.hub.clone();
++    hub.later(move |_| {
++        let done = ferro.work(&ask);
++        host.errands.push(Box::new(move |g| {
++            let done = match (done, &ask) {
++                (Ok(_), Ask::Load { world } | Ask::Instance { world, .. }) => {
++                    open(&ferro, g, world)
++                }
++                (done, _) => done,
++            };
++            reply(g, done);
++        }));
++    });
++    Ok(())
++}
++
++impl Ferro {
++    // The part of an ask that takes its time.
++    fn work(&self, ask: &Ask) -> Result<Answer, String> {
++        let text = |e: anyhow::Error| format!("{e:#}");
++        let noted = |made: Made| made.note.map_or(Answer::Done, Answer::Note);
++        match ask {
++            Ask::List => {
++                let names = self.hub.list().map_err(text)?;
++                self.names.lock().clone_from(&names);
++                Ok(Answer::Names(names))
++            }
++            Ask::Load { world } => self.bring(None, world).map(|()| Answer::Done),
++            Ask::Instance { template, world } => {
++                self.bring(Some(template), world).map(|()| Answer::Done)
++            }
++            Ask::Unload { .. } => Ok(Answer::Done),
++            Ask::Settle { world } => {
++                let done = self.hub.settle(&self.folder(world));
++                done.map(|()| Answer::Done).map_err(text)
++            }
++            Ask::Copy { from, to } => {
++                check(to)?;
++                self.hub.copy(from, to).map(|()| Answer::Done).map_err(text)
++            }
++            Ask::Delete { world } => self.hub.delete(world).map(|()| Answer::Done).map_err(text),
++            Ask::Import { path, world } => {
++                check(world)?;
++                let path = self.path(path);
++                let done = ferro_files::import(&self.hub, &path, world);
++                let what = || format!("cannot import {}", path.display());
++                done.with_context(what).map(noted).map_err(text)
++            }
++            Ask::Export { world, path } => {
++                let done = ferro_files::export(&self.hub, world, &self.path(path));
++                done.map(noted).map_err(text)
++            }
++        }
++    }
++}
++
++fn unload(ferro: &Arc<Ferro>, game: &mut Game, world: &str, reply: Reply) {
++    let folder = ferro.folder(world);
++    let known = ferro.hub.running().iter().any(|(_, at, _)| *at == folder);
++    let Some(dim) = dims::id_of(&key_of(world)).filter(|_| known) else {
++        reply(
++            game,
++            Err(format!("no stored world named {world} runs here")),
++        );
++        return;
++    };
++    // Plugins hear about it and may keep the world, which only Java can ask them.
++    if game.bridge.is_some() {
++        static NEXT: AtomicI64 = AtomicI64::new(-1);
++        let ticket = NEXT.fetch_sub(1, Ordering::Relaxed);
++        let mut java = ferro.java.lock();
++        java.unloads.push((ticket, dim));
++        java.replies.insert(ticket, reply);
++        return;
++    }
++    let done = game.plugin_unload_world(dim, true);
++    unloaded_for(ferro, game, world, done.is_ok(), reply);
++}
++
++// Answers once an unloaded world is stored.
++fn unloaded_for(ferro: &Arc<Ferro>, game: &mut Game, world: &str, done: bool, reply: Reply) {
++    if !done {
++        let text = format!("{world} stays loaded, players are in it or a plugin keeps it");
++        reply(game, Err(text));
++        return;
++    }
++    let hub = ferro.hub.clone();
++    let (ferro, folder) = (ferro.clone(), ferro.folder(world));
++    hub.later(move |hub| {
++        let done = hub.settle(&folder).map(|()| Answer::Done);
++        let done = done.map_err(|e| format!("{e:#}"));
++        if let Some(host) = ferro.host.get() {
++            host.errands.push(Box::new(move |g| reply(g, done)));
++        }
++    });
++}
++
++/// Runs the ferro command. The answer follows once the work is done.
++pub(crate) fn command(player: Option<i32>, words: &[&str]) -> Result<(), String> {
++    let text = |i: usize| words.get(i).copied().unwrap_or_default().to_owned();
++    let what = match words.first().copied().unwrap_or_default() {
++        "list" => Ask::List,
++        "load" => Ask::Load { world: text(1) },
++        "instance" => Ask::Instance {
++            template: text(1),
++            world: text(2),
++        },
++        "unload" => Ask::Unload { world: text(1) },
++        "copy" => Ask::Copy {
++            from: text(1),
++            to: text(2),
++        },
++        "delete" => Ask::Delete { world: text(1) },
++        "import" => Ask::Import {
++            world: text(1),
++            path: text(2).into(),
++        },
++        "export" => Ask::Export {
++            world: text(1),
++            path: text(2).into(),
++        },
++        other => return Err(format!("unknown action {other}")),
++    };
++    let asked = what.clone();
++    let reply = move |g: &mut Game, done: Result<Answer, String>| {
++        let message = match done {
++            Ok(answer) => Component::text(told(&asked, answer)),
++            Err(e) => Component::text(e).color(NamedColor::Red),
++        };
++        tell(g, player, message);
++    };
++    ask(what, Box::new(reply))
++}
++
++// A console and a player who left read the answer in the log.
++fn tell(game: &Game, player: Option<i32>, message: Component) {
++    match player.and_then(|id| game.views.get(&id)) {
++        Some(view) => view.link.send(&SystemChat {
++            message,
++            overlay: false,
++        }),
++        None => tracing::info!("{}", message.plain_text()),
++    }
++}
++
++fn told(ask: &Ask, answer: Answer) -> String {
++    let mut text = match ask {
++        Ask::List => String::new(),
++        Ask::Load { world } => format!("Loaded {world}"),
++        Ask::Instance { template, world } => format!("Loaded {world} as a copy of {template}"),
++        Ask::Unload { world } | Ask::Settle { world } => format!("Unloaded and stored {world}"),
++        Ask::Copy { from, to } => format!("Copied {from} to {to}"),
++        Ask::Delete { world } => format!("Deleted {world}"),
++        Ask::Import { world, .. } => format!("Imported {world}"),
++        Ask::Export { world, path } => format!("Exported {world} to {}", path.display()),
++    };
++    match answer {
++        Answer::Names(names) if names.is_empty() => text.push_str("No worlds are stored"),
++        Answer::Names(names) => {
++            text = format!("{} stored worlds: {}", names.len(), names.join(", "));
++        }
++        Answer::Note(note) => text = format!("{text}. {note}"),
++        Answer::Done | Answer::World(_) => {}
++    }
++    text
++}
++
++/// Does what a Rust plugin asks for.
++pub(crate) fn plugin_ask(host: &GameHost, wanted: StoredAsk, done: StoredCallback) {
++    let what = match wanted {
++        StoredAsk::List => Ask::List,
++        StoredAsk::Load { name } => Ask::Load { world: name },
++        StoredAsk::Instance { template, name } => Ask::Instance {
++            template,
++            world: name,
++        },
++        StoredAsk::Unload { name } => Ask::Unload { world: name },
++        StoredAsk::Copy { from, to } => Ask::Copy { from, to },
++        StoredAsk::Delete { name } => Ask::Delete { world: name },
++        StoredAsk::Import { from, name } => Ask::Import {
++            path: from,
++            world: name,
++        },
++        StoredAsk::Export { name, to } => Ask::Export {
++            world: name,
++            path: to,
++        },
++    };
++    let slot = Arc::new(Mutex::new(Some(done)));
++    let last = slot.clone();
++    let tell = move |answer: Result<Answer, String>| {
++        let answer = answer.map(|a| match a {
++            Answer::World(id) => StoredAnswer::World(WorldId::from_raw(u32::from(id))),
++            Answer::Names(names) => StoredAnswer::Names(names),
++            Answer::Done | Answer::Note(_) => StoredAnswer::Done,
++        });
++        let done = slot.lock().take();
++        if let Some(Err(panic)) = done.map(|done| done(answer)) {
++            tracing::error!("a plugin panicked after a request for a stored world: {panic}");
++        }
++    };
++    if let Err(e) = ask(what, Box::new(move |_, answer| tell(answer))) {
++        let done = last.lock().take();
++        host.errands.push(Box::new(move |_| {
++            if let Some(done) = done {
++                let _ = done(Err(e));
++            }
++        }));
++    }
++}
++
++// What Java asks for with the host call.
++mod sub {
++    pub const ASK: i32 = 0;
++    pub const POLL: i32 = 1;
++    pub const UNLOADED: i32 = 2;
++}
++
++/// Answers the host call of the Java side.
++pub(crate) fn host_op(r: &mut WireReader<'_>, w: &mut WireWriter) -> Result<(), i32> {
++    let ferro = current().map_err(|_| -1)?;
++    match r.int().ok_or(-1)? {
++        sub::ASK => {
++            let ticket = r.long().ok_or(-1)?;
++            let what = read_ask(r).ok_or(-1)?;
++            let to = ferro.clone();
++            let reply = move |_: &mut Game, done| to.java.lock().answers.push((ticket, done));
++            ask(what, Box::new(reply)).map_err(|_| -1)?;
++        }
++        sub::POLL => ferro.java.lock().write(w),
++        sub::UNLOADED => {
++            let ticket = r.long().ok_or(-1)?;
++            let done = r.int().ok_or(-1)? != 0;
++            let world = r.str().ok_or(-1)?.to_owned();
++            let reply = ferro.java.lock().replies.remove(&ticket).ok_or(-1)?;
++            let host = ferro.host.get().ok_or(-1)?.clone();
++            let errand = move |g: &mut Game| unloaded_for(&ferro, g, &world, done, reply);
++            host.errands.push(Box::new(errand));
++        }
++        _ => return Err(-1),
++    }
++    Ok(())
++}
++
++fn read_ask(r: &mut WireReader<'_>) -> Option<Ask> {
++    let kind = r.int()?;
++    let (one, two) = (r.str()?.to_owned(), r.str()?.to_owned());
++    Some(match kind {
++        0 => Ask::List,
++        1 => Ask::Load { world: one },
++        2 => Ask::Instance {
++            template: one,
++            world: two,
++        },
++        3 => Ask::Settle { world: one },
++        4 => Ask::Copy { from: one, to: two },
++        5 => Ask::Delete { world: one },
++        6 => Ask::Import {
++            path: one.into(),
++            world: two,
++        },
++        7 => Ask::Export {
++            world: one,
++            path: two.into(),
++        },
++        _ => return None,
++    })
++}
++
++impl Java {
++    // Tells Java everything that happened since it last asked.
++    fn write(&mut self, w: &mut WireWriter) {
++        w.int(i32::from(std::mem::take(&mut self.changed)));
++        w.int(self.unloads.len() as i32);
++        for (ticket, dim) in self.unloads.drain(..) {
++            w.long(ticket).int(i32::from(dim));
++        }
++        w.int(self.answers.len() as i32);
++        for (ticket, answer) in self.answers.drain(..) {
++            w.long(ticket).int(i32::from(answer.is_ok()));
++            let (world, names) = match answer {
++                Ok(Answer::World(id)) => (i32::from(id), Vec::new()),
++                Ok(Answer::Names(names)) => (-1, names),
++                Ok(Answer::Note(text)) | Err(text) => (-1, vec![text]),
++                Ok(Answer::Done) => (-1, Vec::new()),
++            };
++            w.int(world).int(names.len() as i32);
++            for name in names {
++                w.str(&name);
++            }
++        }
++    }
++}
++
++#[cfg(test)]
++#[path = "ferro_tests.rs"]
++mod tests;
+diff --git a/crates/magnetite/src/ferro_files.rs b/crates/magnetite/src/ferro_files.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..9e976a953bbda1bcfb0c580b9ebfe73ed39f7f73
+--- /dev/null
++++ b/crates/magnetite/src/ferro_files.rs
+@@ -0,0 +1,267 @@
++// Brings worlds of other servers into the storage and stored worlds back into plain folders.
++
++use crate::storage::{FileWriter, read_saved};
++use crate::worlds::{
++    Creator, Env, Flat, Gen, Source, WorldDef, folder_of_key, plugin_def, save_world_data, wrap,
++};
++use anyhow::{Context, Result, bail, ensure};
++use ferrofluid::{Hub, SAVED, gather, spread};
++use ferrofluid_format::{Layer, Mode, WorldFile};
++use ferrofluid_slime::SlimeWorld;
++use magnetite_anvil::{Compression, RegionStorage, is_ancient};
++use magnetite_nbt::{Compound, Tag, read_named, write_named};
++use std::fs;
++use std::path::{Path, PathBuf};
++
++// Older chunks need an upgrade only vanilla can do.
++const OLDEST: i64 = 5023;
++// A key for the settings of a world that is not loaded.
++const KEY: &str = "minecraft:import";
++const FOLDERS: [(&str, Layer); 3] = [
++    ("region", Layer::Chunks),
++    ("entities", Layer::Entities),
++    ("poi", Layer::Poi),
++];
++
++/// What came out of an import or export.
++#[derive(Debug, Default)]
++pub(crate) struct Made {
++    /// Something the user should know about it.
++    pub note: Option<String>,
++}
++
++// A finished import whose chunks are in the world file.
++struct Import {
++    def: WorldDef,
++    old: usize,
++    broken: usize,
++}
++
++/// Stores a slime file, a world file or a world folder under a name.
++pub(crate) fn import(hub: &Hub, path: &Path, name: &str) -> Result<Made> {
++    ensure!(!hub.has(name)?, "a world named {name} is stored already");
++    let kind = path.extension().and_then(|e| e.to_str()).unwrap_or("");
++    if path.is_file() && kind == "ferro" {
++        hub.add(name, path)?;
++        return Ok(Made::default());
++    }
++    let work = hub.work_folder()?;
++    let file = work.path().join(SAVED);
++    fs::write(&file, [])?;
++    let world = WorldFile::open(&file, Mode::Saved)?;
++    let done = if path.is_file() {
++        let slime = ferrofluid_slime::read(&fs::read(path)?)?;
++        from_slime(&slime, &world)?
++    } else if path.is_dir() {
++        from_folder(path, work.path(), &world)?
++    } else {
++        bail!("there is no such file or folder");
++    };
++    let files = FileWriter::new();
++    let easy = ("easy", false);
++    save_world_data(work.path(), &files, &done.def, 0, easy, easy);
++    files.close();
++    world.set_files(&gather(&work.path().join(folder_of_key(KEY)))?)?;
++    drop(world);
++    hub.add(name, &file)?;
++    Ok(done.made())
++}
++
++impl Import {
++    fn made(&self) -> Made {
++        let mut notes = Vec::new();
++        if self.old > 0 {
++            notes.push(format!(
++                "{} chunks are from before Minecraft 26.3, so old items, mobs and renamed blocks in them may get lost once the world loads",
++                self.old
++            ));
++        }
++        if self.broken > 0 {
++            notes.push(format!(
++                "{} chunks could not be read and are missing",
++                self.broken
++            ));
++        }
++        Made {
++            note: (!notes.is_empty()).then(|| notes.join(". ")),
++        }
++    }
++}
++
++// Settings of a world nobody described.
++fn creator(env: Env) -> Creator {
++    Creator {
++        key: KEY.into(),
++        name: "import".into(),
++        env,
++        seed: 0,
++        kind: "normal".into(),
++        settings: String::new(),
++        structures: true,
++        hardcore: false,
++        plugin: 0,
++    }
++}
++
++fn from_slime(slime: &SlimeWorld, world: &WorldFile) -> Result<Import> {
++    for c in &slime.chunks {
++        world.write(Layer::Chunks, c.x, c.z, Some(&c.chunk))?;
++        for (layer, bytes) in [(Layer::Entities, &c.entities), (Layer::Poi, &c.poi)] {
++            if let Some(bytes) = bytes {
++                world.write(layer, c.x, c.z, Some(bytes))?;
++            }
++        }
++    }
++    let env = match slime.environment.as_str() {
++        "nether" => Env::Nether,
++        "the_end" => Env::End,
++        _ => Env::Normal,
++    };
++    let c = creator(env);
++    // Everything outside of the saved chunks is empty.
++    let empty = Gen::Flat(Flat {
++        layers: Vec::new(),
++        biome: "minecraft:plains".into(),
++        structures: Some(Vec::new()),
++        lakes: false,
++        features: false,
++    });
++    let old = i64::from(slime.data_version) < OLDEST;
++    Ok(Import {
++        def: WorldDef {
++            // Any id but the one of the main world will do.
++            id: u8::MAX,
++            key: c.key,
++            name: c.name,
++            generator: empty,
++            seed: 0,
++            structures: false,
++            hardcore: false,
++            env,
++            source: Source::Plugin,
++            spawn: slime.spawn.map(|at| (at, slime.spawn_yaw)),
++        },
++        old: if old { slime.chunks.len() } else { 0 },
++        broken: 0,
++    })
++}
++
++// The folder with the region files and the kind of its world.
++fn dimension_of(path: &Path) -> Result<(PathBuf, Env)> {
++    let inside = [
++        path.to_owned(),
++        path.join("dimensions/minecraft/overworld"),
++        path.join("DIM-1"),
++        path.join("DIM1"),
++    ];
++    let found = inside.into_iter().find(|dir| dir.join("region").is_dir());
++    let found = found.context("the folder has no region folder")?;
++    let env = match found.file_name().and_then(|n| n.to_str()) {
++        Some("the_nether" | "DIM-1") => Env::Nether,
++        Some("the_end" | "DIM1") => Env::End,
++        _ => Env::Normal,
++    };
++    Ok((found, env))
++}
++
++fn from_folder(path: &Path, work: &Path, world: &WorldFile) -> Result<Import> {
++    let (from, env) = dimension_of(path)?;
++    let (mut old, mut broken) = (0, 0);
++    for (folder, layer) in FOLDERS {
++        let dir = from.join(folder);
++        if !dir.is_dir() {
++            continue;
++        }
++        let chunks = RegionStorage::new(dir, Compression::Zlib);
++        for (x, z) in chunks.list() {
++            let Ok(Some(tag)) = chunks.read(x, z) else {
++                broken += 1;
++                continue;
++            };
++            ensure!(
++                layer != Layer::Chunks || !is_ancient(&tag),
++                "the world is from Minecraft 1.17 or older, open it once with the vanilla server and --forceUpgrade first"
++            );
++            let version = tag.get("DataVersion").and_then(Tag::as_i64).unwrap_or(0);
++            old += usize::from(layer == Layer::Chunks && version < OLDEST);
++            let mut bytes = Vec::new();
++            write_named(&mut bytes, "", &tag);
++            world.write(layer, x, z, Some(&bytes))?;
++        }
++    }
++    let to = work.join(folder_of_key(KEY));
++    spread(&gather(&from)?, &to, false)?;
++    let level = read_saved(&path.join("level.dat"))?;
++    let level = level.and_then(|f| f.get("Data").and_then(Tag::as_compound).cloned());
++    let files = FileWriter::new();
++    // The main world keeps its settings one folder up or in level.dat.
++    let settings = to.join("data/minecraft/world_gen_settings.dat");
++    if !settings.exists() {
++        let above = path.join("data/minecraft/world_gen_settings.dat");
++        let known = files.read(&above).or_else(|| {
++            let all = level.as_ref()?.get("WorldGenSettings")?.as_compound()?;
++            Some(wrap(all.clone()))
++        });
++        if let Some(known) = known {
++            files.write(settings, known, false);
++            files.flush();
++        }
++    }
++    let mut def = plugin_def(work, &files, &creator(env), u8::MAX);
++    files.close();
++    if env == Env::Normal {
++        def.spawn = def.spawn.or_else(|| level.as_ref().and_then(spawn_of));
++    }
++    Ok(Import { def, old, broken })
++}
++
++// The spawn of a level.dat, which newer versions keep in a tag of its own.
++fn spawn_of(level: &Compound) -> Option<([i32; 3], f32)> {
++    let number = |c: &Compound, k: &str| c.get(k).and_then(Tag::as_f64);
++    if let Some(spawn) = level.get("spawn").and_then(Tag::as_compound) {
++        let Some(Tag::IntArray(at)) = spawn.get("pos") else {
++            return None;
++        };
++        let at = <[i32; 3]>::try_from(at.as_slice()).ok()?;
++        return Some((at, number(spawn, "yaw").unwrap_or(0.0) as f32));
++    }
++    let at = ["SpawnX", "SpawnY", "SpawnZ"].map(|k| number(level, k).map(|v| v as i32));
++    let yaw = number(level, "SpawnAngle").unwrap_or(0.0) as f32;
++    Some(([at[0]?, at[1]?, at[2]?], yaw))
++}
++
++/// Writes a stored world into an empty folder the way Minecraft keeps a dimension.
++pub(crate) fn export(hub: &Hub, name: &str, to: &Path) -> Result<Made> {
++    ensure!(hub.has(name)?, "no world named {name} is stored");
++    let empty = fs::read_dir(to).map_or(true, |mut d| d.next().is_none());
++    ensure!(empty, "the folder {} is not empty", to.display());
++    let work = hub.work_folder()?;
++    let file = work.path().join(SAVED);
++    hub.fetch(name, &file)?;
++    let world = WorldFile::open(&file, Mode::Template)?;
++    fs::create_dir_all(to)?;
++    spread(&world.files()?, to, true)?;
++    let mut broken = 0;
++    for (folder, layer) in FOLDERS {
++        let list = world.list(layer);
++        if list.is_empty() {
++            continue;
++        }
++        let dir = to.join(folder);
++        fs::create_dir_all(&dir)?;
++        let chunks = RegionStorage::new(dir, Compression::Zlib);
++        for (x, z) in list {
++            let read = world.read(layer, x, z).ok().flatten();
++            let Some((_, tag)) = read.and_then(|b| read_named(&mut b.as_slice()).ok()) else {
++                broken += 1;
++                continue;
++            };
++            chunks.write(x, z, Some(&tag))?;
++        }
++        chunks.sync();
++    }
++    let lost = format!("{broken} chunks could not be read and are missing");
++    Ok(Made {
++        note: (broken > 0).then_some(lost),
++    })
++}
+diff --git a/crates/magnetite/src/ferro_tests.rs b/crates/magnetite/src/ferro_tests.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..384ce6f5d6b4b3da94e2fb0f7b2a8f2594d5aca7
+--- /dev/null
++++ b/crates/magnetite/src/ferro_tests.rs
+@@ -0,0 +1,180 @@
++// Stored worlds in a running game.
++
++use super::*;
++use crate::game::test_server::TestServer;
++use magnetite_api::ferrofluid::Ferrofluid;
++use magnetite_data::blocks::default_state;
++use magnetite_world::ChunkPos;
++use std::sync::mpsc::channel;
++use std::time::{Duration, Instant};
++
++const SLIME: &[u8] = include_bytes!("../../../../crates/ferrofluid-slime/tests/world.slime");
++
++// Asks for something and runs the game until the answer is in.
++fn wait(s: &mut TestServer, what: Ask) -> Result<Answer, String> {
++    let got = Arc::new(Mutex::new(None));
++    let to = got.clone();
++    ask(what, Box::new(move |_, answer| *to.lock() = Some(answer))).unwrap();
++    let since = Instant::now();
++    loop {
++        s.game.run_errands();
++        if let Some(answer) = got.lock().take() {
++            return answer;
++        }
++        assert!(since.elapsed() < Duration::from_secs(60));
++        std::thread::sleep(Duration::from_millis(5));
++    }
++}
++
++// Loads a copy with the bytes that Java sends and reads its id from the answer.
++fn java_instance(s: &mut TestServer, template: &str, world: &str) -> u8 {
++    let mut w = WireWriter::new();
++    w.int(sub::ASK).long(5).int(2);
++    w.str(template);
++    w.str(world);
++    host_op(&mut WireReader::new(&w.finish()), &mut WireWriter::new()).unwrap();
++    let since = Instant::now();
++    loop {
++        s.game.run_errands();
++        let (mut ask, mut out) = (WireWriter::new(), WireWriter::new());
++        ask.int(sub::POLL);
++        host_op(&mut WireReader::new(&ask.finish()), &mut out).unwrap();
++        let out = out.finish();
++        let mut r = WireReader::new(&out);
++        let (changed, unloads, answers) = (r.int(), r.int(), r.int());
++        if answers == Some(1) {
++            assert_eq!((changed, unloads), (Some(1), Some(0)));
++            assert_eq!((r.long(), r.int()), (Some(5), Some(1)));
++            return r.int().unwrap() as u8;
++        }
++        assert!(since.elapsed() < Duration::from_secs(60));
++        std::thread::sleep(Duration::from_millis(5));
++    }
++}
++
++// Loads a copy the way a Rust plugin does.
++fn plugin_instance(s: &mut TestServer, template: &str, world: &str) -> u8 {
++    let server = s.game.native.api();
++    let worlds = Ferrofluid::find(&*server).expect("this is Ferrofluid");
++    let (to, got) = channel();
++    worlds.instance(template, world, move |id| to.send(id).unwrap());
++    let since = Instant::now();
++    loop {
++        s.game.run_errands();
++        if let Ok(id) = got.try_recv() {
++            return id.unwrap().raw() as u8;
++        }
++        assert!(since.elapsed() < Duration::from_secs(60));
++        std::thread::sleep(Duration::from_millis(5));
++    }
++}
++
++fn block(s: &mut TestServer, dim: u8, at: [i32; 3]) -> u32 {
++    let read = |g: &mut Game| {
++        g.ensure_chunk(ChunkPos::new(at[0] >> 4, at[2] >> 4));
++        g.bs(at)
++    };
++    s.game.with_dim(dim, read).unwrap()
++}
++
++fn open_world(s: &mut TestServer, what: Ask) -> u8 {
++    match wait(s, what) {
++        Ok(Answer::World(id)) => id,
++        other => panic!("{other:?}"),
++    }
++}
++
++#[test]
++fn a_slime_file_is_imported_played_stored_and_exported() {
++    let mut s = TestServer::new("ferro");
++    let dir = s.game.config.server_dir.clone();
++    start(&s.game.config).unwrap();
++    load_first(&mut s.game);
++    let state = |name| default_state(name).unwrap();
++    let (gold, chest) = (state("minecraft:gold_block"), state("minecraft:chest"));
++    std::fs::write(dir.join("old.slime"), SLIME).unwrap();
++    let world = || "maps/one".to_owned();
++    let import = |path: &str, world: String| Ask::Import {
++        path: path.into(),
++        world,
++    };
++    let done = wait(&mut s, import("old.slime", world())).unwrap();
++    assert!(matches!(done, Answer::Note(text) if text.starts_with("16 chunks")));
++    assert!(wait(&mut s, import("old.slime", world())).is_err());
++    assert!(wait(&mut s, import("old.slime", "the_end".into())).is_err());
++
++    let id = open_world(&mut s, Ask::Load { world: world() });
++    let spawn = s.game.worlds.get(id).and_then(|d| d.spawn);
++    assert_eq!(spawn, Some(([7, 2, -9], 90.0)));
++    assert_eq!(block(&mut s, id, [0, 0, 0]), chest);
++    assert_eq!(block(&mut s, id, [-32, 0, -32]), chest);
++    assert_eq!(block(&mut s, id, [2, 0, 0]), state("minecraft:stone"));
++    assert_eq!(block(&mut s, id, [0, -64, 0]), state("minecraft:deepslate"));
++    assert_eq!(block(&mut s, id, [0, 40, 0]), state("minecraft:air"));
++    assert_eq!(block(&mut s, id, [900, 0, 900]), state("minecraft:air"));
++    s.game
++        .with_dim(id, |g| g.apply_bulk_blocks(&[([5, 1, 5], gold)]));
++    assert!(wait(&mut s, Ask::Load { world: world() }).is_err());
++    let folder = s.game.store.root.join(folder_of_key("minecraft:maps/one"));
++    assert!(folder.exists());
++    wait(&mut s, Ask::Unload { world: world() }).unwrap();
++    assert!(!folder.exists());
++
++    let game = || Ask::Instance {
++        template: world(),
++        world: "game".into(),
++    };
++    for _ in 0..2 {
++        let id = open_world(&mut s, game());
++        assert_eq!(block(&mut s, id, [5, 1, 5]), gold);
++        assert_eq!(block(&mut s, id, [6, 1, 6]), state("minecraft:stone"));
++        s.game
++            .with_dim(id, |g| g.apply_bulk_blocks(&[([6, 1, 6], gold)]));
++        let world = "game".into();
++        wait(&mut s, Ask::Unload { world }).unwrap();
++    }
++
++    let id = java_instance(&mut s, "maps/one", "wired");
++    assert_eq!(block(&mut s, id, [5, 1, 5]), gold);
++    wait(
++        &mut s,
++        Ask::Unload {
++            world: "wired".into(),
++        },
++    )
++    .unwrap();
++
++    let id = plugin_instance(&mut s, "maps/one", "rusty");
++    assert_eq!(block(&mut s, id, [5, 1, 5]), gold);
++    let rusty = "rusty".into();
++    wait(&mut s, Ask::Unload { world: rusty }).unwrap();
++
++    let out = Ask::Export {
++        world: world(),
++        path: "out".into(),
++    };
++    wait(&mut s, out).unwrap();
++    assert!(dir.join("out/region/r.0.0.mca").exists());
++    wait(&mut s, import("out", "two".into())).unwrap();
++    let id = open_world(
++        &mut s,
++        Ask::Load {
++            world: "two".into(),
++        },
++    );
++    assert_eq!(block(&mut s, id, [5, 1, 5]), gold);
++    assert_eq!(block(&mut s, id, [0, 0, 0]), chest);
++    assert_eq!(block(&mut s, id, [900, 0, 900]), state("minecraft:air"));
++    wait(
++        &mut s,
++        Ask::Unload {
++            world: "two".into(),
++        },
++    )
++    .unwrap();
++    let Ok(Answer::Names(names)) = wait(&mut s, Ask::List) else {
++        panic!("no names");
++    };
++    assert_eq!(names, ["maps/one", "two"]);
++    finish();
++}
+diff --git a/crates/magnetite/src/game.rs b/crates/magnetite/src/game.rs
+index f118a2727c464d51d619cb2bbb4c8dcdea1624e7..42566935db5c300ad7994da3f04e759e2754543a 100644
+--- a/crates/magnetite/src/game.rs
++++ b/crates/magnetite/src/game.rs
+@@ -643,6 +643,7 @@ impl Game {
+         // Plugin block reads work on this thread outside the tile stages.
+         crate::world_access::open(&self.chunks);
+         crate::plugin_events::mark_main();
++        crate::ferro::load_first(self);
+         self.start_native();
+         self.start_bridge();
+         let _ = ready.send(());
+diff --git a/crates/magnetite/src/host_ops.rs b/crates/magnetite/src/host_ops.rs
+index 26ec77f96724cfd24d5a5ba2aa37e322f2896c3b..4d9ee9ff619098aec68008497fe6aa1b2d12ccb7 100644
+--- a/crates/magnetite/src/host_ops.rs
++++ b/crates/magnetite/src/host_ops.rs
+@@ -28,6 +28,7 @@ pub(crate) mod op {
+     pub const WORLD_LIST: i32 = 10;
+     pub const WORLD_CREATE: i32 = 31;
+     pub const WORLD_UNLOAD: i32 = 32;
++    pub const FERRO: i32 = 900;
+     pub const SPAWNER: i32 = 35;
+     pub const PLAYER_WORLD: i32 = 11;
+     pub const PLAYER_TRAVEL: i32 = 12;
+@@ -343,6 +344,7 @@ impl GameHost {
+                 // A plugin generator world waits for Java to set its spawn.
+                 w.int(i32::from(rec.spawn.is_none()));
+             }
++            op::FERRO => crate::ferro::host_op(&mut r, &mut w)?,
+             op::GENERATOR => crate::plugin_gen::host_op(self, world, &mut r, &mut w)?,
+             op::SPAWNER => {
+                 let dim = self.world_dim(world).ok_or(-1)?;
+diff --git a/crates/magnetite/src/lib.rs b/crates/magnetite/src/lib.rs
+index d6404341f24390158c778d4b08c18309aa58d3a8..680dda28934fe840950ce5b19fc600c3cbe5017f 100644
+--- a/crates/magnetite/src/lib.rs
++++ b/crates/magnetite/src/lib.rs
+@@ -45,6 +45,8 @@ mod entities;
+ mod environment;
+ mod explosion;
+ mod feeding;
++mod ferro;
++mod ferro_files;
+ mod fetch_profile;
+ mod fireballs;
+ mod fish_bucket;
+@@ -309,6 +311,7 @@ impl Handle {
+         if let Some(t) = self.thread.take() {
+             let _ = t.join();
+         }
++        ferro::finish();
+         class_archive::stop();
+         self.runtime.shutdown_timeout(WORKER_GRACE);
+     }
+@@ -415,6 +418,7 @@ pub fn eula_agreed(dir: &std::path::Path) -> bool {
+ /// Starts networking and the tick thread.
+ pub fn start(mut config: Config) -> anyhow::Result<Handle> {
+     storage::check_world(&config)?;
++    ferro::start(&config)?;
+     containers::init();
+     config.jvm_idle = config.plugins && !jvm_need::jvm_needed(&config);
+     if config.jvm_idle {
+diff --git a/crates/magnetite/src/native_plugins.rs b/crates/magnetite/src/native_plugins.rs
+index 6df78e29e27d3d3629960624012e372d89ef4df8..c8b92a461c35e5a5087333bc16bc1ec9e53c523a 100644
+--- a/crates/magnetite/src/native_plugins.rs
++++ b/crates/magnetite/src/native_plugins.rs
+@@ -10,6 +10,7 @@ use magnetite_api::event::{
+     PlayerCommandEvent, PlayerInteractEntityEvent, PlayerInteractEvent, PlayerJoinEvent,
+     PlayerMoveEvent, PlayerQuitEvent, QuitReason, ServerTickEvent, TickStage,
+ };
++use magnetite_api::ferrofluid::{IMPLEMENTATION, StoredAsk, StoredCallback};
+ use magnetite_api::key::Key;
+ use magnetite_api::packet::{
+     ConnectionId, ConnectionState, PacketDirection, PacketFilter, PacketHandler, PacketHooks,
+@@ -859,7 +860,10 @@ impl NativeServer {
+ 
+ impl Server for NativeServer {
+     fn version(&self) -> ServerVersion {
+-        ServerVersion::magnetite(env!("CARGO_PKG_VERSION"))
++        ServerVersion {
++            implementation: IMPLEMENTATION,
++            ..ServerVersion::magnetite(env!("CARGO_PKG_VERSION"))
++        }
+     }
+ 
+     fn settings(&self) -> ServerSettings {
+@@ -981,6 +985,10 @@ impl Server for NativeServer {
+         *self.host.shutdown.lock() = Some(to_text(reason).to_json().to_string());
+         self.stop.store(true, Ordering::Relaxed);
+     }
++
++    fn stored_worlds(&self, ask: StoredAsk, done: StoredCallback) {
++        crate::ferro::plugin_ask(&self.host, ask, done);
++    }
+ }
+ 
+ // The lease a tile task may write while it runs.
+@@ -1200,6 +1208,12 @@ impl NativeHost {
+         })
+     }
+ 
++    /// The server as plugins see it.
++    #[cfg(test)]
++    pub(crate) fn api(&self) -> Arc<dyn Server> {
++        self.dyn_server.clone()
++    }
++
+     /// Loads the plugin libraries of a folder. Plugin hooks stay off when there are none.
+     pub(crate) fn load(&self, dir: &std::path::Path, data: &std::path::Path) {
+         let reports = self.rt.load_dir(&self.dyn_server, dir, data);
+diff --git a/crates/magnetite/src/storage.rs b/crates/magnetite/src/storage.rs
+index 630210003f91268d5a81fc48c7bbf8ea33aed30d..38539b10955f4f629e1bd9428b67cdf60ebba3e7 100644
+--- a/crates/magnetite/src/storage.rs
++++ b/crates/magnetite/src/storage.rs
+@@ -145,7 +145,7 @@ fn replace_file(path: &Path, tag: &Compound, keep_old: bool) -> std::io::Result<
+ }
+ 
+ impl FileWriter {
+-    fn new() -> Self {
++    pub(crate) fn new() -> Self {
+         let shared = Arc::new(WriterShared {
+             state: Mutex::new(Pending::default()),
+             wake: Condvar::new(),
+@@ -255,7 +255,7 @@ impl FileWriter {
+         }
+     }
+ 
+-    fn close(&self) {
++    pub(crate) fn close(&self) {
+         self.flush();
+         self.shared.state.lock().closing = true;
+         self.shared.wake.notify_all();
+diff --git a/crates/magnetite/src/worlds.rs b/crates/magnetite/src/worlds.rs
+index da181d71a288a2740669a5276e848578a66245cd..d4bc5c51767a96f2c141526e0a4cdb648a913374 100644
+--- a/crates/magnetite/src/worlds.rs
++++ b/crates/magnetite/src/worlds.rs
+@@ -1533,6 +1533,7 @@ impl crate::game::Game {
+         self.store.flush();
+         self.publish_worlds();
+         tracing::info!("unloaded world {}", dims::key_of(dim));
++        crate::ferro::unloaded(&self.store.root, dims::key_of(dim));
+         Ok(())
+     }
+ 
+diff --git a/java/magnetite-bridge/src/main/java/dev/magnetite/bridge/ferro/StoredWorlds.java b/java/magnetite-bridge/src/main/java/dev/magnetite/bridge/ferro/StoredWorlds.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..5809f551bc4fdae9e4f19dcc8fbc79392625e2f7
+--- /dev/null
++++ b/java/magnetite-bridge/src/main/java/dev/magnetite/bridge/ferro/StoredWorlds.java
+@@ -0,0 +1,164 @@
++package dev.magnetite.bridge.ferro;
++
++import dev.ferrofluid.api.Ferrofluid;
++import dev.magnetite.bridge.HostCall;
++import dev.magnetite.bridge.Wire;
++import dev.magnetite.bridge.server.MagnetiteServer;
++import java.nio.file.Path;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.Map;
++import java.util.concurrent.CompletableFuture;
++import java.util.concurrent.ConcurrentHashMap;
++import java.util.concurrent.atomic.AtomicLong;
++import java.util.logging.Level;
++import org.bukkit.World;
++import org.jspecify.annotations.Nullable;
++
++/** Hands requests for stored worlds to Rust and completes them when their answers are in. */
++public final class StoredWorlds implements Ferrofluid {
++
++    /** The host call of the stored worlds. */
++    private static final int CALL = 900;
++
++    private static final int ASK = 0;
++    private static final int POLL = 1;
++    private static final int UNLOADED = 2;
++
++    private static final int LIST = 0;
++    private static final int LOAD = 1;
++    private static final int INSTANCE = 2;
++    private static final int SETTLE = 3;
++    private static final int COPY = 4;
++    private static final int DELETE = 5;
++    private static final int IMPORT = 6;
++    private static final int EXPORT = 7;
++
++    private record Answer(int world, List<String> names) {
++    }
++
++    private final AtomicLong tickets = new AtomicLong();
++    private final Map<Long, CompletableFuture<Answer>> waiting = new ConcurrentHashMap<>();
++    private final MagnetiteServer server;
++
++    /** Creates the stored worlds of a server. */
++    public StoredWorlds(MagnetiteServer server) {
++        this.server = server;
++    }
++
++    private CompletableFuture<Answer> ask(int kind, String one, String two) {
++        long ticket = tickets.incrementAndGet();
++        CompletableFuture<Answer> future = new CompletableFuture<>();
++        waiting.put(ticket, future);
++        byte[] request = new Wire.Writer().i32(ASK).i64(ticket).i32(kind).text(one).text(two).toBytes();
++        if (!HostCall.ask(CALL, 0, request).ok()) {
++            waiting.remove(ticket);
++            future.completeExceptionally(new IllegalStateException("The stored worlds are closed"));
++        }
++        return future;
++    }
++
++    private CompletableFuture<Void> run(int kind, String one, String two) {
++        return ask(kind, one, two).thenApply(answer -> null);
++    }
++
++    private CompletableFuture<World> open(int kind, String one, String two) {
++        return ask(kind, one, two).thenApply(answer -> {
++            World world = server.shownWorld(answer.world());
++            if (world == null) {
++                throw new IllegalStateException("The world closed again");
++            }
++            return world;
++        });
++    }
++
++    @Override
++    public CompletableFuture<List<String>> list() {
++        return ask(LIST, "", "").thenApply(Answer::names);
++    }
++
++    @Override
++    public CompletableFuture<World> load(String name) {
++        return open(LOAD, name, "");
++    }
++
++    @Override
++    public CompletableFuture<World> instance(String template, String name) {
++        return open(INSTANCE, template, name);
++    }
++
++    @Override
++    public CompletableFuture<Void> unload(World world) {
++        String name = world.getName();
++        if (!server.unloadWorld(world, true)) {
++            return CompletableFuture.failedFuture(new IllegalStateException(
++                    name + " stays loaded, players are in it or a plugin keeps it"));
++        }
++        return run(SETTLE, name, "");
++    }
++
++    @Override
++    public CompletableFuture<Void> copy(String from, String to) {
++        return run(COPY, from, to);
++    }
++
++    @Override
++    public CompletableFuture<Void> delete(String name) {
++        return run(DELETE, name, "");
++    }
++
++    @Override
++    public CompletableFuture<Void> importWorld(Path from, String name) {
++        return run(IMPORT, from.toAbsolutePath().toString(), name);
++    }
++
++    @Override
++    public CompletableFuture<Void> exportWorld(String name, Path to) {
++        return run(EXPORT, name, to.toAbsolutePath().toString());
++    }
++
++    /** Takes what happened to the stored worlds since the last tick. Server thread only. */
++    public void tick() {
++        HostCall.Result r = HostCall.ask(CALL, 0, new Wire.Writer().i32(POLL).toBytes());
++        if (!r.ok()) {
++            return;
++        }
++        Wire.Reader in = r.reader();
++        if (in.i32() != 0) {
++            server.refreshWorlds();
++        }
++        for (int left = in.i32(); left > 0; left--) {
++            unload(in.i64(), server.shownWorld(in.i32()));
++        }
++        for (int left = in.i32(); left > 0; left--) {
++            CompletableFuture<Answer> future = waiting.remove(in.i64());
++            boolean worked = in.i32() != 0;
++            int world = in.i32();
++            List<String> names = new ArrayList<>();
++            for (int count = in.i32(); count > 0; count--) {
++                names.add(in.text());
++            }
++            if (future == null) {
++                continue;
++            }
++            if (worked) {
++                future.complete(new Answer(world, List.copyOf(names)));
++            } else {
++                future.completeExceptionally(new IllegalStateException(names.getFirst()));
++            }
++        }
++    }
++
++    // A command asked for this, so the plugins hear of it like of any other unload.
++    private void unload(long ticket, @Nullable World world) {
++        boolean done = false;
++        try {
++            done = world != null && server.unloadWorld(world, true);
++        } catch (IllegalStateException e) {
++            server.getLogger().log(Level.WARNING, "Could not unload a stored world", e);
++        }
++        String name = world == null ? "the world" : world.getName();
++        byte[] answer = new Wire.Writer().i32(UNLOADED).i64(ticket).i32(done ? 1 : 0).text(name).toBytes();
++        HostCall.ask(CALL, 0, answer);
++    }
++}
+diff --git a/java/magnetite-bridge/src/main/java/dev/magnetite/bridge/ferro/package-info.java b/java/magnetite-bridge/src/main/java/dev/magnetite/bridge/ferro/package-info.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..307a0764e01da156804037bfe1fb17a1a50053b3
+--- /dev/null
++++ b/java/magnetite-bridge/src/main/java/dev/magnetite/bridge/ferro/package-info.java
+@@ -0,0 +1,5 @@
++/** The stored worlds of Ferrofluid. */
++@NullMarked
++package dev.magnetite.bridge.ferro;
++
++import org.jspecify.annotations.NullMarked;
+diff --git a/java/magnetite-bridge/src/main/java/dev/magnetite/bridge/server/Dispatcher.java b/java/magnetite-bridge/src/main/java/dev/magnetite/bridge/server/Dispatcher.java
+index 321feb4b73682036f58741b3de41ebb7d33cd65e..861fbf420fbb265f81b177a86c7bc08047ad5ab9 100644
+--- a/java/magnetite-bridge/src/main/java/dev/magnetite/bridge/server/Dispatcher.java
++++ b/java/magnetite-bridge/src/main/java/dev/magnetite/bridge/server/Dispatcher.java
+@@ -152,6 +152,7 @@ public final class Dispatcher implements UpcallHandler {
+         server.scoreboards().tick();
+         server.runInternalTasks();
+         BlockBatches.poll();
++        server.ferrofluid().tick();
+         if (VanillaMode.ready()) {
+             LiveTick.start(tick);
+         }
+diff --git a/java/magnetite-bridge/src/main/java/dev/magnetite/bridge/server/MagnetiteServer.java b/java/magnetite-bridge/src/main/java/dev/magnetite/bridge/server/MagnetiteServer.java
+index a0d72d80a92a42b22af7ec16b17dc9b8aec540ce..52a2a4fdf0ddb7e4ec10b0c992e25fe68b6b8899 100644
+--- a/java/magnetite-bridge/src/main/java/dev/magnetite/bridge/server/MagnetiteServer.java
++++ b/java/magnetite-bridge/src/main/java/dev/magnetite/bridge/server/MagnetiteServer.java
+@@ -6,10 +6,12 @@ import com.destroystokyo.paper.profile.PlayerProfile;
+ import com.google.common.base.Preconditions;
+ import com.mojang.brigadier.StringReader;
+ import com.mojang.brigadier.exceptions.CommandSyntaxException;
++import dev.ferrofluid.api.FerrofluidHost;
+ import dev.magnetite.api.MagnetiteHost;
+ import dev.magnetite.bridge.Abi;
+ import dev.magnetite.bridge.EventFlags;
+ import dev.magnetite.bridge.HostCall;
++import dev.magnetite.bridge.ferro.StoredWorlds;
+ import dev.magnetite.bridge.Native;
+ import dev.magnetite.bridge.ServerThread;
+ import dev.magnetite.bridge.VanillaMode;
+@@ -207,7 +209,7 @@ import org.yaml.snakeyaml.Yaml;
+ 
+ /** The Bukkit server. */
+ @SuppressWarnings({"deprecation", "removal"})
+-public abstract class MagnetiteServer extends AbstractServer implements PluginHost, MagnetiteHost {
++public abstract class MagnetiteServer extends AbstractServer implements PluginHost, MagnetiteHost, FerrofluidHost {
+ 
+     /** System property naming the plugins folder. */
+     public static final String PLUGINS_PROPERTY = "magnetite.plugins";
+@@ -236,6 +238,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
+             new ConcurrentSkipListMap<>();
+     private final PlayerRegistry players;
+     private final ServerApi magnetite;
++    private final StoredWorlds stored = new StoredWorlds(this);
+     private final AsyncPool pool = new AsyncPool();
+     private final MagnetiteScheduler scheduler;
+     private final ScheduledTaskQueue globalQueue;
+@@ -471,8 +474,8 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
+         return w != null ? w : world;
+     }
+ 
+-    // Syncs the world list with Rust.
+-    private void refreshWorlds() {
++    /** Syncs the world list with Rust. */
++    public void refreshWorlds() {
+         if (!HostCall.available()) {
+             return;
+         }
+@@ -797,6 +800,11 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
+         return magnetite;
+     }
+ 
++    @Override
++    public StoredWorlds ferrofluid() {
++        return stored;
++    }
++
+     @Override
+     public String getVersion() {
+         return MagnetiteBuildInfo.serverVersion(MinecraftVersion.BUILD) + " (MC: " + MagnetiteBuildInfo.MINECRAFT_VERSION + ")";
+diff --git a/java/magnetite-bridge/src/test/java/dev/magnetite/bridge/BridgeHarnessTest.java b/java/magnetite-bridge/src/test/java/dev/magnetite/bridge/BridgeHarnessTest.java
+index 4a00335b0bde1aea648bc7b9f490a9fc6f274f18..41beea56c6f4707fc9df686c284658130f3ece97 100644
+--- a/java/magnetite-bridge/src/test/java/dev/magnetite/bridge/BridgeHarnessTest.java
++++ b/java/magnetite-bridge/src/test/java/dev/magnetite/bridge/BridgeHarnessTest.java
+@@ -1961,6 +1961,12 @@ class BridgeHarnessTest {
+         BlockBatchHarness.run(BridgeHarnessTest::onServer);
+     }
+ 
++    @Test
++    @Order(9)
++    void storedWorldsAreAskedForAndComplete() throws Exception {
++        StoredWorldsHarness.run(BridgeHarnessTest::onServer);
++    }
++
+     @Test
+     @Order(9)
+     void theSnapshotServiceReadsTheCopiesOfRust() throws Exception {
+diff --git a/java/magnetite-bridge/src/test/java/dev/magnetite/bridge/FakeRust.java b/java/magnetite-bridge/src/test/java/dev/magnetite/bridge/FakeRust.java
+index 3afb483303bd644d4a8f9dea9786b57f12948b04..b4a06cd5c799fecd8e394e52fc6e93d5a057c4fd 100644
+--- a/java/magnetite-bridge/src/test/java/dev/magnetite/bridge/FakeRust.java
++++ b/java/magnetite-bridge/src/test/java/dev/magnetite/bridge/FakeRust.java
+@@ -687,6 +687,10 @@ final class FakeRust {
+             byte[] answer = batches.apply(world, request);
+             return answer == null ? -1 : fill(out, capacity, answer);
+         }
++        if (op == STORED_WORLDS) {
++            byte[] answer = stored.apply(request);
++            return answer == null ? -1 : fill(out, capacity, answer);
++        }
+         if (op == TILES) {
+             byte[] answer = tiles.apply(world, request);
+             return answer == null ? NOT_NOW : fill(out, capacity, answer);
+@@ -749,6 +753,7 @@ final class FakeRust {
+     private static final int PACKET_SERVICE = 169;
+     private static final int METRICS = 170;
+     private static final int BLOCK_BATCH = 171;
++    private static final int STORED_WORLDS = 900;
+     private static final int SNAPSHOTS = 172;
+     private static final int TILES = 174;
+     private static final int NOT_NOW = -2;
+@@ -761,6 +766,7 @@ final class FakeRust {
+ 
+     /** Answers the block batch call. */
+     static volatile BiFunction<Integer, Wire.Reader, byte @Nullable []> batches = (world, request) -> null;
++    static volatile Function<Wire.Reader, byte @Nullable []> stored = request -> null;
+ 
+     /** Answers the metrics call. */
+     static volatile Function<Wire.Reader, byte @Nullable []> metrics = request -> null;
+diff --git a/java/magnetite-bridge/src/test/java/dev/magnetite/bridge/StoredWorldsHarness.java b/java/magnetite-bridge/src/test/java/dev/magnetite/bridge/StoredWorldsHarness.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..7a7a3efe85736796a77460e142a6ac832e343731
+--- /dev/null
++++ b/java/magnetite-bridge/src/test/java/dev/magnetite/bridge/StoredWorldsHarness.java
+@@ -0,0 +1,119 @@
++package dev.magnetite.bridge;
++
++import static org.junit.jupiter.api.Assertions.assertEquals;
++import static org.junit.jupiter.api.Assertions.assertFalse;
++import static org.junit.jupiter.api.Assertions.assertSame;
++import static org.junit.jupiter.api.Assertions.assertThrows;
++import static org.junit.jupiter.api.Assertions.assertTrue;
++
++import dev.ferrofluid.api.Ferrofluid;
++import dev.magnetite.bridge.ferro.StoredWorlds;
++import java.nio.file.Path;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.concurrent.CompletableFuture;
++import java.util.concurrent.CompletionException;
++import org.bukkit.Bukkit;
++import org.bukkit.World;
++import org.jspecify.annotations.Nullable;
++
++/** The stored worlds of Ferrofluid. */
++final class StoredWorldsHarness {
++
++    private final World world = Bukkit.getWorlds().getFirst();
++    private final Ferrofluid worlds = Ferrofluid.get();
++    private final List<List<Object>> asked = new ArrayList<>();
++    private byte[] answers = nothing();
++    private long ticket;
++    private int unloads;
++    private boolean closed;
++
++    private StoredWorldsHarness() {
++    }
++
++    static void run(HookEventHarness.OnServer server) throws Exception {
++        HookEventHarness.withHostCalls(() -> {
++            server.run(() -> {
++                StoredWorldsHarness h = new StoredWorldsHarness();
++                FakeRust.stored = h::answer;
++                h.asks();
++                h.commands();
++                h.ends();
++                FakeRust.stored = request -> null;
++                return null;
++            });
++            return null;
++        });
++    }
++
++    private byte @Nullable [] answer(Wire.Reader request) {
++        int kind = request.i32();
++        if (kind == 1) {
++            Wire.Writer out = new Wire.Writer().i32(0).i32(unloads);
++            for (; unloads > 0; unloads--) {
++                out.i64(-7).i32(200);
++            }
++            byte[] all = out.raw(answers).toBytes();
++            answers = nothing();
++            return all;
++        }
++        if (closed) {
++            return null;
++        }
++        ticket = request.i64();
++        asked.add(List.of(kind, request.i32(), request.text(), kind == 0 ? request.text() : ""));
++        return new byte[0];
++    }
++
++    private static byte[] nothing() {
++        return new Wire.Writer().i32(0).toBytes();
++    }
++
++    // Answers the last ask with a world id and texts.
++    private void tick(boolean worked, int id, String... texts) {
++        Wire.Writer out = new Wire.Writer().i32(1).i64(ticket).i32(worked ? 1 : 0).i32(id).i32(texts.length);
++        for (String text : texts) {
++            out.text(text);
++        }
++        answers = out.toBytes();
++        ((StoredWorlds) worlds).tick();
++    }
++
++    private void asks() {
++        CompletableFuture<List<String>> names = worlds.list();
++        assertEquals(List.of(0, 0, "", ""), asked.getLast());
++        assertFalse(names.isDone());
++        tick(true, -1, "arena", "lobby");
++        assertEquals(List.of("arena", "lobby"), names.join());
++        CompletableFuture<World> copy = worlds.instance("arena", "game");
++        assertEquals(List.of(0, 2, "arena", "game"), asked.getLast());
++        tick(true, 0);
++        assertSame(world, copy.join());
++        CompletableFuture<World> gone = worlds.load("lobby");
++        assertEquals(List.of(0, 1, "lobby", ""), asked.getLast());
++        tick(true, 200);
++        assertThrows(CompletionException.class, gone::join);
++        CompletableFuture<Void> stored = worlds.importWorld(Path.of("old.slime"), "old");
++        String path = Path.of("old.slime").toAbsolutePath().toString();
++        assertEquals(List.of(0, 6, path, "old"), asked.getLast());
++        tick(true, -1, "16 chunks");
++        assertTrue(stored.isDone() && !stored.isCompletedExceptionally());
++        CompletableFuture<Void> refused = worlds.delete("lobby");
++        tick(false, -1, "in use");
++        Throwable why = assertThrows(CompletionException.class, refused::join).getCause();
++        assertEquals("in use", why.getMessage());
++    }
++
++    private void commands() {
++        unloads = 1;
++        ((StoredWorlds) worlds).tick();
++        assertEquals(List.of(2, 0, "the world", ""), asked.getLast(), "nobody knows this world");
++        assertEquals(-7, ticket);
++        assertTrue(worlds.unload(world).isCompletedExceptionally(), "the main world stays");
++    }
++
++    private void ends() {
++        closed = true;
++        assertTrue(worlds.list().isCompletedExceptionally());
++    }
++}

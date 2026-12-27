@@ -1,0 +1,281 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Rishon <33988129+Rishon@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:37:03 +0200
+Subject: [PATCH] Add stored worlds to the plugin APIs
+
+
+diff --git a/crates/magnetite-api/src/ferrofluid.rs b/crates/magnetite-api/src/ferrofluid.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..90798fa0c9e0f858ba4666c28283b56c8a54e289
+--- /dev/null
++++ b/crates/magnetite-api/src/ferrofluid.rs
+@@ -0,0 +1,145 @@
++use std::path::PathBuf;
++
++use crate::error::Ran;
++use crate::guard::{Held, guard};
++use crate::server::Server;
++use crate::world::WorldId;
++use crate::{Error, Result};
++
++/// The name a Ferrofluid server gives itself.
++pub const IMPLEMENTATION: &str = "Ferrofluid";
++
++/// What a plugin wants done with the stored worlds. Used by the server.
++#[doc(hidden)]
++#[derive(Debug, Clone)]
++pub enum StoredAsk {
++    List,
++    Load { name: String },
++    Instance { template: String, name: String },
++    Unload { name: String },
++    Copy { from: String, to: String },
++    Delete { name: String },
++    Import { from: PathBuf, name: String },
++    Export { name: String, to: PathBuf },
++}
++
++/// How it ended. Used by the server.
++#[doc(hidden)]
++#[derive(Debug, Clone)]
++pub enum StoredAnswer {
++    Done,
++    World(WorldId),
++    Names(Vec<String>),
++}
++
++/// Callback with the answer. Used by the server.
++#[doc(hidden)]
++pub type StoredCallback = Box<dyn FnOnce(std::result::Result<StoredAnswer, String>) -> Ran + Send>;
++
++/// The stored worlds of a server. The work happens on other threads and callbacks run on the server thread.
++#[derive(Clone, Copy)]
++pub struct Ferrofluid<'a>(&'a dyn Server);
++
++impl<'a> Ferrofluid<'a> {
++    /// The stored worlds of a server. None when it is no Ferrofluid server.
++    pub fn find(server: &'a dyn Server) -> Option<Self> {
++        (server.version().implementation == IMPLEMENTATION).then_some(Self(server))
++    }
++
++    fn ask<T: 'static>(
++        &self,
++        ask: StoredAsk,
++        read: fn(StoredAnswer) -> Option<T>,
++        done: impl FnOnce(Result<T>) + Send + 'static,
++    ) {
++        let mut slot = Held::new(done);
++        let callback = move |answer: std::result::Result<StoredAnswer, String>| {
++            guard(|| {
++                let answer = answer.map_err(Error::plugin).and_then(|a| {
++                    read(a).ok_or_else(|| Error::plugin("the server gave another answer"))
++                });
++                if let Some(done) = slot.take() {
++                    done(answer);
++                }
++            })
++        };
++        self.0.stored_worlds(ask, Box::new(callback));
++    }
++
++    /// Finds the names of all stored worlds.
++    pub fn list(&self, done: impl FnOnce(Result<Vec<String>>) + Send + 'static) {
++        let read = |answer| match answer {
++            StoredAnswer::Names(names) => Some(names),
++            _ => None,
++        };
++        self.ask(StoredAsk::List, read, done);
++    }
++
++    /// Loads a stored world and saves its changes. No other server gets it until it unloads here.
++    pub fn load(&self, name: &str, done: impl FnOnce(Result<WorldId>) + Send + 'static) {
++        let name = name.to_owned();
++        self.ask(StoredAsk::Load { name }, world, done);
++    }
++
++    /// Loads a copy of a stored world under a new name. Its changes are forgotten when it unloads.
++    pub fn instance(
++        &self,
++        template: &str,
++        name: &str,
++        done: impl FnOnce(Result<WorldId>) + Send + 'static,
++    ) {
++        let (template, name) = (template.to_owned(), name.to_owned());
++        self.ask(StoredAsk::Instance { template, name }, world, done);
++    }
++
++    /// Unloads a world without players. The callback runs once everything is stored.
++    pub fn unload(&self, name: &str, done: impl FnOnce(Result<()>) + Send + 'static) {
++        let name = name.to_owned();
++        self.ask(StoredAsk::Unload { name }, nothing, done);
++    }
++
++    /// Stores a copy of a stored world under a new name.
++    pub fn copy(&self, from: &str, to: &str, done: impl FnOnce(Result<()>) + Send + 'static) {
++        let (from, to) = (from.to_owned(), to.to_owned());
++        self.ask(StoredAsk::Copy { from, to }, nothing, done);
++    }
++
++    /// Deletes a stored world that no server runs.
++    pub fn delete(&self, name: &str, done: impl FnOnce(Result<()>) + Send + 'static) {
++        let name = name.to_owned();
++        self.ask(StoredAsk::Delete { name }, nothing, done);
++    }
++
++    /// Stores a slime file, a ferro file or a world folder under a new name.
++    pub fn import(
++        &self,
++        from: impl Into<PathBuf>,
++        name: &str,
++        done: impl FnOnce(Result<()>) + Send + 'static,
++    ) {
++        let (from, name) = (from.into(), name.to_owned());
++        self.ask(StoredAsk::Import { from, name }, nothing, done);
++    }
++
++    /// Writes a stored world into an empty folder with region files.
++    pub fn export(
++        &self,
++        name: &str,
++        to: impl Into<PathBuf>,
++        done: impl FnOnce(Result<()>) + Send + 'static,
++    ) {
++        let (name, to) = (name.to_owned(), to.into());
++        self.ask(StoredAsk::Export { name, to }, nothing, done);
++    }
++}
++
++fn world(answer: StoredAnswer) -> Option<WorldId> {
++    match answer {
++        StoredAnswer::World(id) => Some(id),
++        _ => None,
++    }
++}
++
++fn nothing(_: StoredAnswer) -> Option<()> {
++    Some(())
++}
+diff --git a/crates/magnetite-api/src/lib.rs b/crates/magnetite-api/src/lib.rs
+index 25035dcfa0f66905be4295e78cba9b679cdfd7cb..65735ad7ae8d5bc76e941b67cc385db6ee30c702 100644
+--- a/crates/magnetite-api/src/lib.rs
++++ b/crates/magnetite-api/src/lib.rs
+@@ -15,6 +15,8 @@ pub mod entity;
+ pub mod error;
+ /// Typed events, priorities and listeners.
+ pub mod event;
++/// Worlds that a Ferrofluid server keeps in shared storage.
++pub mod ferrofluid;
+ mod guard;
+ /// Namespaced keys.
+ pub mod key;
+diff --git a/crates/magnetite-api/src/server.rs b/crates/magnetite-api/src/server.rs
+index 2769cc2c843f26ecbd262d5832ec06200c30d361..35964f143d433d46ca2322aa235afae533abc7fb 100644
+--- a/crates/magnetite-api/src/server.rs
++++ b/crates/magnetite-api/src/server.rs
+@@ -5,6 +5,7 @@ use uuid::Uuid;
+ use crate::command::CommandRegistry;
+ use crate::entity::{EntityHandle, EntityId, PlayerHandle};
+ use crate::event::EventBus;
++use crate::ferrofluid::{StoredAsk, StoredCallback};
+ use crate::key::Key;
+ use crate::packet::PacketHooks;
+ use crate::plugin::{PluginId, PluginStats};
+@@ -127,4 +128,10 @@ pub trait Server: Send + Sync {
+ 
+     /// Starts a clean shutdown at the end of the current tick.
+     fn shutdown(&self, reason: &Component);
++
++    /// Does something with the stored worlds of Ferrofluid. Plugins of Magnetite rely on it being last.
++    #[doc(hidden)]
++    fn stored_worlds(&self, _ask: StoredAsk, done: StoredCallback) {
++        let _ = done(Err("this server has no stored worlds".into()));
++    }
+ }
+diff --git a/java/magnetite-api/src/main/java/dev/ferrofluid/api/Ferrofluid.java b/java/magnetite-api/src/main/java/dev/ferrofluid/api/Ferrofluid.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..1c57d89ea74f5c0cf67f0a47bde482c0d9ca51af
+--- /dev/null
++++ b/java/magnetite-api/src/main/java/dev/ferrofluid/api/Ferrofluid.java
+@@ -0,0 +1,54 @@
++package dev.ferrofluid.api;
++
++import java.nio.file.Path;
++import java.util.List;
++import java.util.Optional;
++import java.util.concurrent.CompletableFuture;
++import org.bukkit.Bukkit;
++import org.bukkit.World;
++
++/**
++ * The stored worlds of a Ferrofluid server.
++ *
++ * <p>Names of stored worlds hold lower case letters, digits, underscores, dashes, dots and slashes. The work happens on
++ * other threads and every future completes on the Server thread. Never wait for one there.
++ */
++public interface Ferrofluid {
++
++    /** Returns the stored worlds of this server. Throws when it is no Ferrofluid server. */
++    static Ferrofluid get() {
++        return find().orElseThrow(() -> new IllegalStateException("Not running on Ferrofluid"));
++    }
++
++    /** Looks for the stored worlds without throwing. */
++    static Optional<Ferrofluid> find() {
++        return Bukkit.getServer() instanceof FerrofluidHost host ? Optional.of(host.ferrofluid()) : Optional.empty();
++    }
++
++    /** Returns the names of all stored worlds. */
++    CompletableFuture<List<String>> list();
++
++    /** Loads a stored world and saves its changes. No other server gets it until it unloads here. */
++    CompletableFuture<World> load(String name);
++
++    /** Loads a copy of a stored world under a new name. Its changes are forgotten when it unloads. */
++    CompletableFuture<World> instance(String template, String name);
++
++    /**
++     * Unloads a world from the storage. The future completes once everything is stored. Call it on the Server thread
++     * after the players left the world.
++     */
++    CompletableFuture<Void> unload(World world);
++
++    /** Stores a copy of a stored world under a new name. */
++    CompletableFuture<Void> copy(String from, String to);
++
++    /** Deletes a stored world that no server runs. */
++    CompletableFuture<Void> delete(String name);
++
++    /** Stores a slime file, a ferro file or a world folder under a new name. */
++    CompletableFuture<Void> importWorld(Path from, String name);
++
++    /** Writes a stored world into an empty folder with region files. */
++    CompletableFuture<Void> exportWorld(String name, Path to);
++}
+diff --git a/java/magnetite-api/src/main/java/dev/ferrofluid/api/FerrofluidHost.java b/java/magnetite-api/src/main/java/dev/ferrofluid/api/FerrofluidHost.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..d6995166248c5213f763b6f0c2c6e64101a07e01
+--- /dev/null
++++ b/java/magnetite-api/src/main/java/dev/ferrofluid/api/FerrofluidHost.java
+@@ -0,0 +1,11 @@
++package dev.ferrofluid.api;
++
++import org.jetbrains.annotations.ApiStatus;
++
++/** Implemented by the Bukkit server object of Ferrofluid. */
++@ApiStatus.Internal
++public interface FerrofluidHost {
++
++    /** Returns the stored worlds. */
++    Ferrofluid ferrofluid();
++}
+diff --git a/java/magnetite-api/src/main/java/dev/ferrofluid/api/package-info.java b/java/magnetite-api/src/main/java/dev/ferrofluid/api/package-info.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..2147c0fdbdd4c47f3821589e3eaabfc199c71e0a
+--- /dev/null
++++ b/java/magnetite-api/src/main/java/dev/ferrofluid/api/package-info.java
+@@ -0,0 +1,5 @@
++/** Worlds that a Ferrofluid server keeps in shared storage. */
++@NullMarked
++package dev.ferrofluid.api;
++
++import org.jspecify.annotations.NullMarked;
