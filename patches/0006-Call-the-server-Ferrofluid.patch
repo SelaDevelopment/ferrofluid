@@ -44,10 +44,10 @@ index 16243fb4341ecc38e8277b0ef49371e78fd4f8f5..ffc2fcb5e8dc2f3b652657732196c8b2
                      favicon: net.config.icon.clone().unwrap_or_default(),
                      contact: net.config.status_contact.clone(),
 diff --git a/crates/magnetite/src/lib.rs b/crates/magnetite/src/lib.rs
-index ba39287ce5f876e2292972d5f875d8394c2b4322..8b292e04256daa937d6d049c6dd684033d173bdb 100644
+index 2896df9b83a14be17addc5dc36b2aab9a15a0a67..8c006b00f457a93c1549c2f86085f9fcfdcf949b 100644
 --- a/crates/magnetite/src/lib.rs
 +++ b/crates/magnetite/src/lib.rs
-@@ -391,7 +391,7 @@ pub fn start_watchdog(handle: &Handle, max_tick_ms: i64, dir: &std::path::Path)
+@@ -395,7 +395,7 @@ pub fn start_watchdog(handle: &Handle, max_tick_ms: i64, dir: &std::path::Path)
  
  /// Prints the vanilla ready line that panels watch for.
  pub fn log_ready(addr: SocketAddr, since: std::time::Instant) {

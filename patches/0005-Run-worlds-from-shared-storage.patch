@@ -1525,7 +1525,7 @@ index c0ac62fc45db5054bde86309f1390a239f53b459..88622b75f7722cbc0905bfa42c91eeed
  magnetite-protocol.workspace = true
  magnetite-text.workspace = true
 diff --git a/crates/magnetite/src/commands.rs b/crates/magnetite/src/commands.rs
-index 5b2d2631fdc0ac25d3548cc59e21faa9a20801fc..b9f5b898c2b62af3b913930caac400c48b8c5ce7 100644
+index cd641b65a3f5ef3f3e94735efbd8c066e2ba94e5..b5238837d09a8eb6c8a86ae949d8bef7994e4009 100644
 --- a/crates/magnetite/src/commands.rs
 +++ b/crates/magnetite/src/commands.rs
 @@ -1391,6 +1391,14 @@ impl Server for Host<'_> {
@@ -2611,7 +2611,7 @@ index 26ec77f96724cfd24d5a5ba2aa37e322f2896c3b..4d9ee9ff619098aec68008497fe6aa1b
              op::SPAWNER => {
                  let dim = self.world_dim(world).ok_or(-1)?;
 diff --git a/crates/magnetite/src/lib.rs b/crates/magnetite/src/lib.rs
-index 70dc891111ed5d8d1385f4aa1fa9e661769db596..ba39287ce5f876e2292972d5f875d8394c2b4322 100644
+index dc864c2c80ff1849b4d13eb125d5a8203c1be2b6..2896df9b83a14be17addc5dc36b2aab9a15a0a67 100644
 --- a/crates/magnetite/src/lib.rs
 +++ b/crates/magnetite/src/lib.rs
 @@ -45,6 +45,8 @@ mod entities;
@@ -2631,7 +2631,7 @@ index 70dc891111ed5d8d1385f4aa1fa9e661769db596..ba39287ce5f876e2292972d5f875d839
          class_archive::stop();
          self.runtime.shutdown_timeout(WORKER_GRACE);
      }
-@@ -416,6 +419,7 @@ pub fn eula_agreed(dir: &std::path::Path) -> bool {
+@@ -420,6 +423,7 @@ pub fn eula_agreed(dir: &std::path::Path) -> bool {
  /// Starts networking and the tick thread.
  pub fn start(mut config: Config) -> anyhow::Result<Handle> {
      storage::check_world(&config)?;

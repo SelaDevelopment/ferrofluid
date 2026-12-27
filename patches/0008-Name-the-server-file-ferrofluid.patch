@@ -5,10 +5,10 @@ Subject: [PATCH] Name the server file ferrofluid
 
 
 diff --git a/crates/magnetite/src/lib.rs b/crates/magnetite/src/lib.rs
-index 8b292e04256daa937d6d049c6dd684033d173bdb..429e72547f6e1046748eb69937e6069c7709a4e6 100644
+index 8c006b00f457a93c1549c2f86085f9fcfdcf949b..61bc8f65272a0502e70a33a37727dc1e08bc1a20 100644
 --- a/crates/magnetite/src/lib.rs
 +++ b/crates/magnetite/src/lib.rs
-@@ -403,6 +403,11 @@ pub fn console(handle: &Handle) {
+@@ -407,6 +407,11 @@ pub fn console(handle: &Handle) {
      console::start(handle.console.clone(), handle.completions.clone());
  }
  
