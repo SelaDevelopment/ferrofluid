@@ -1,21 +1,19 @@
 // A world file that grows with every save and is packed again once it is mostly old data.
 
-use crate::record::{CHECKPOINT, HEAD, Head, START};
-use std::collections::HashMap;
-use std::ffi::OsString;
-use std::fs::{self, File, OpenOptions, TryLockError};
-use std::io::{BufReader, Error, ErrorKind, Read, Result, Seek, SeekFrom, Write};
+use crate::disk::{beside, fresh_id, locked, read_at, write_at};
+use crate::record::{CHECKPOINT, HEAD, Head, MAGIC, START};
+use std::collections::{BTreeMap, HashMap};
+use std::fmt;
+use std::fs::{self, File};
+use std::io::{BufReader, BufWriter, Error, ErrorKind, Read, Result, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError, Weak};
-use std::time::{Duration, Instant};
 
 const LEVEL: i32 = 3;
 // Old data a file may hold before it is packed again.
 const SLACK: u64 = 1024 * 1024;
 // The largest chunk that is unpacked.
 const LARGEST: u32 = 256 * 1024 * 1024;
-// Time a file that another world just closed gets to become free.
-const PATIENCE: Duration = Duration::from_secs(5);
 
 /// What an entry of a world file belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -28,6 +26,8 @@ pub enum Layer {
     Poi = 2,
     /// Copies of chunks nothing could read.
     Unread = 3,
+    /// The small files of a world such as its rules and settings.
+    Files = 4,
 }
 
 /// What happens to changes of a world.
@@ -37,6 +37,50 @@ pub enum Mode {
     Saved,
     /// They stay in memory until the world closes and the file never changes.
     Template,
+}
+
+/// How far a copy of a world file elsewhere got.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Mark {
+    id: u64,
+    end: u64,
+}
+
+impl fmt::Display for Mark {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{:x} {:x}", self.id, self.end)
+    }
+}
+
+impl Mark {
+    /// Reads a mark that was written as text.
+    pub fn parse(text: &str) -> Option<Self> {
+        let (id, end) = text.split_once(' ')?;
+        let number = |s| u64::from_str_radix(s, 16).ok();
+        Some(Self {
+            id: number(id)?,
+            end: number(end)?,
+        })
+    }
+}
+
+/// The bytes a copy of a world file is missing.
+pub struct Missing {
+    /// True when they replace the copy instead of following it.
+    pub whole: bool,
+    /// Where the copy stands once it has them.
+    pub mark: Mark,
+    file: File,
+    at: u64,
+}
+
+impl Read for Missing {
+    fn read(&mut self, to: &mut [u8]) -> Result<usize> {
+        let n = (self.mark.end - self.at).min(to.len() as u64) as usize;
+        read_at(&self.file, &mut to[..n], self.at)?;
+        self.at += n as u64;
+        Ok(n)
+    }
 }
 
 type Key = (u8, i32, i32);
@@ -49,10 +93,14 @@ struct Slot {
 }
 
 struct State {
-    // Empty only while the file is packed again.
-    file: Option<File>,
+    file: File,
+    id: u64,
     end: u64,
+    // Everything before this reached the disk.
+    synced: u64,
     slots: HashMap<Key, Slot>,
+    // Bytes the slots take in the file.
+    used: u64,
     // Changes of a template, None for a removed chunk.
     changed: HashMap<Key, Option<Arc<[u8]>>>,
     // True while records wait for a checkpoint.
@@ -64,6 +112,7 @@ pub struct WorldFile {
     path: PathBuf,
     mode: Mode,
     state: Mutex<State>,
+    packing: Mutex<()>,
 }
 
 static OPEN: LazyLock<Mutex<HashMap<PathBuf, Weak<WorldFile>>>> = LazyLock::new(Mutex::default);
@@ -84,9 +133,19 @@ impl WorldFile {
             state: Mutex::new(State::open(&path, mode)?),
             path: path.clone(),
             mode,
+            packing: Mutex::new(()),
         });
         open.insert(path, Arc::downgrade(&world));
         Ok(world)
+    }
+
+    /// True while somebody uses the file.
+    pub fn is_open(path: &Path) -> bool {
+        let Ok(path) = fs::canonicalize(path) else {
+            return false;
+        };
+        let open = OPEN.lock().unwrap_or_else(PoisonError::into_inner);
+        open.get(&path).is_some_and(|w| w.strong_count() > 0)
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -125,7 +184,7 @@ impl WorldFile {
 
     fn stored(&self, layer: Layer, x: i32, z: i32) -> Result<Option<(Head, Vec<u8>)>> {
         let key = (layer as u8, x, z);
-        let mut state = self.state();
+        let state = self.state();
         if let Some(change) = state.changed.get(&key) {
             let Some(raw) = change.clone() else {
                 return Ok(None);
@@ -137,7 +196,8 @@ impl WorldFile {
         let Some(slot) = state.slots.get(&key).copied() else {
             return Ok(None);
         };
-        let bytes = state.bytes(&slot)?;
+        let mut bytes = vec![0; slot.head.len as usize];
+        read_at(&state.file, &mut bytes, slot.at)?;
         drop(state);
         if crc32fast::hash(&bytes) != slot.head.sum {
             return Err(damaged());
@@ -167,7 +227,7 @@ impl WorldFile {
                     ..Head::checkpoint()
                 };
                 state.append(gone, &[])?;
-                state.slots.remove(&key);
+                state.remove(key);
             }
             return Ok(());
         };
@@ -175,7 +235,7 @@ impl WorldFile {
         let head = head_of(key, raw, &bytes)?;
         let mut state = self.state();
         let at = state.append(head, &bytes)?;
-        state.slots.insert(key, Slot { at, head });
+        state.insert(key, Slot { at, head });
         Ok(())
     }
 
@@ -195,63 +255,180 @@ impl WorldFile {
 
     /// Brings every write to the disk.
     pub fn sync(&self) -> Result<()> {
-        self.state().sync()
+        if self.mode == Mode::Template {
+            return Ok(());
+        }
+        let stale = {
+            let mut state = self.state();
+            state.sync()?;
+            state.end > state.used * 2 + SLACK
+        };
+        if stale { self.pack() } else { Ok(()) }
+    }
+
+    /// What a copy with the given mark lacks of the synced data. None when it has everything.
+    pub fn missing(&self, since: Option<Mark>) -> Result<Option<Missing>> {
+        let state = self.state();
+        let mark = Mark {
+            id: state.id,
+            end: state.synced,
+        };
+        if since == Some(mark) {
+            return Ok(None);
+        }
+        let known = since.filter(|m| m.id == mark.id && m.end < mark.end);
+        Ok(Some(Missing {
+            whole: known.is_none(),
+            mark,
+            file: state.file.try_clone()?,
+            at: known.map_or(0, |m| m.end),
+        }))
+    }
+
+    /// The small files saved with the world by their paths.
+    pub fn files(&self) -> Result<BTreeMap<String, Vec<u8>>> {
+        let bytes = self.read(Layer::Files, 0, 0)?.unwrap_or_default();
+        unlist(&bytes).ok_or_else(damaged)
+    }
+
+    /// Replaces the small files. Nothing is written when none changed.
+    pub fn set_files(&self, files: &BTreeMap<String, Vec<u8>>) -> Result<()> {
+        let bytes = listed(files)?;
+        if self.read(Layer::Files, 0, 0)?.as_ref() == Some(&bytes) {
+            return Ok(());
+        }
+        self.write(Layer::Files, 0, 0, Some(&bytes))
+    }
+
+    // Writes the file again without old data. The world stays usable meanwhile.
+    fn pack(&self) -> Result<()> {
+        let Ok(_only) = self.packing.try_lock() else {
+            return Ok(());
+        };
+        let part = beside(&self.path, ".part");
+        let done = self.pack_to(&part);
+        if done.is_err() {
+            let _ = fs::remove_file(&part);
+        }
+        done
+    }
+
+    fn pack_to(&self, part: &Path) -> Result<()> {
+        let (from, seen, mut slots) = {
+            let state = self.state();
+            let slots: Vec<Slot> = state.slots.values().copied().collect();
+            (state.file.try_clone()?, state.end, slots)
+        };
+        slots.sort_unstable_by_key(|s| s.at);
+        File::create(part)?;
+        let file = locked(part, true)?;
+        let id = fresh_id();
+        let mut out = BufWriter::with_capacity(256 * 1024, &file);
+        out.write_all(&MAGIC)?;
+        out.write_all(&id.to_le_bytes())?;
+        let mut end = START as u64;
+        let mut moved = HashMap::with_capacity(slots.len());
+        let mut bytes = Vec::new();
+        for slot in &slots {
+            bytes.resize(slot.head.len as usize, 0);
+            read_at(&from, &mut bytes, slot.at)?;
+            out.write_all(&slot.head.write())?;
+            out.write_all(&bytes)?;
+            moved.insert(slot.at, end + HEAD as u64);
+            end += slot.size();
+        }
+        out.flush()?;
+        drop(out);
+        // Most of it reaches the disk before anybody has to wait.
+        file.sync_data()?;
+        let mut state = self.state();
+        // Whatever was saved meanwhile follows as it is.
+        let (first, mut at) = (end, seen);
+        while at < state.end {
+            bytes.resize((state.end - at).min(1 << 20) as usize, 0);
+            read_at(&state.file, &mut bytes, at)?;
+            write_at(&file, &bytes, end)?;
+            at += bytes.len() as u64;
+            end += bytes.len() as u64;
+        }
+        write_at(&file, &Head::checkpoint().write(), end)?;
+        end += HEAD as u64;
+        file.sync_all()?;
+        fs::rename(part, &self.path)?;
+        for slot in state.slots.values_mut() {
+            slot.at = match moved.get(&slot.at) {
+                Some(at) => *at,
+                None => slot.at - seen + first,
+            };
+        }
+        state.file = file;
+        state.id = id;
+        state.end = end;
+        state.synced = end;
+        state.loose = false;
+        Ok(())
     }
 }
 
 impl Drop for WorldFile {
     fn drop(&mut self) {
-        if self.mode == Mode::Template {
-            return;
-        }
-        let path = std::mem::take(&mut self.path);
-        let state = self.state.get_mut().unwrap_or_else(PoisonError::into_inner);
         // A failure leaves the file as it is, which still holds everything.
-        let _ = state.sync();
-        let _ = state.pack(&path);
+        let _ = self.sync();
+    }
+}
+
+impl Slot {
+    // Bytes of the whole record.
+    fn size(&self) -> u64 {
+        HEAD as u64 + u64::from(self.head.len)
     }
 }
 
 impl State {
     fn open(path: &Path, mode: Mode) -> Result<Self> {
-        let mut file = locked(path, mode)?;
+        let file = locked(path, mode == Mode::Saved)?;
         let size = file.metadata()?.len();
-        if size == 0 && mode == Mode::Saved {
-            file.write_all(&START)?;
-            file.sync_all()?;
-        }
         let mut state = Self {
-            file: None,
-            end: START.len() as u64,
+            file,
+            id: fresh_id(),
+            end: START as u64,
+            synced: START as u64,
             slots: HashMap::new(),
+            used: 0,
             changed: HashMap::new(),
             loose: false,
         };
         if size > 0 {
-            state.scan(&file, size)?;
+            state.scan(size)?;
             if state.end < size && mode == Mode::Saved {
-                keep_rest(path, &mut file, state.end)?;
-                file.set_len(state.end)?;
+                keep_rest(path, &state.file, state.end)?;
+                state.file.set_len(state.end)?;
             }
+        } else if mode == Mode::Saved {
+            let start = [&MAGIC[..], &state.id.to_le_bytes()].concat();
+            write_at(&state.file, &start, 0)?;
+            state.file.sync_all()?;
         }
-        state.file = Some(file);
         Ok(state)
     }
 
     // Finds every entry. Data behind the last checkpoint counts only when it is whole.
-    fn scan(&mut self, file: &File, size: u64) -> Result<()> {
-        let mut from = BufReader::with_capacity(64 * 1024, file);
-        let mut start = [0; START.len()];
+    fn scan(&mut self, size: u64) -> Result<()> {
+        let file = self.file.try_clone()?;
+        let mut from = BufReader::with_capacity(64 * 1024, &file);
+        let mut start = [0; START];
         from.seek(SeekFrom::Start(0))?;
         from.read_exact(&mut start)
             .map_err(|_| Error::new(ErrorKind::InvalidData, "not a world file"))?;
-        if start[..8] != START[..8] {
+        let (magic, id) = start.split_at(MAGIC.len());
+        if magic[..8] != MAGIC[..8] {
             return Err(Error::new(ErrorKind::InvalidData, "not a world file"));
         }
-        if start != START {
+        if *magic != MAGIC {
             let text = "the world file is from another version of Ferrofluid";
             return Err(Error::new(ErrorKind::Unsupported, text));
         }
+        self.id = id.iter().rev().fold(0, |n, b| n << 8 | u64::from(*b));
         let mut at = self.end;
         let mut fresh = Vec::new();
         let mut bytes = [0; HEAD];
@@ -271,15 +448,15 @@ impl State {
                     self.take(slot);
                 }
                 self.end = next;
+                self.synced = next;
             } else {
                 fresh.push(Slot { at: data, head });
             }
             at = next;
         }
         for slot in fresh {
-            from.seek(SeekFrom::Start(slot.at))?;
             let mut data = vec![0; slot.head.len as usize];
-            from.read_exact(&mut data)?;
+            read_at(&file, &mut data, slot.at)?;
             if crc32fast::hash(&data) != slot.head.sum {
                 break;
             }
@@ -293,24 +470,22 @@ impl State {
     fn take(&mut self, slot: Slot) {
         let key = (slot.head.layer, slot.head.x, slot.head.z);
         if slot.head.len == 0 {
-            self.slots.remove(&key);
+            self.remove(key);
         } else {
-            self.slots.insert(key, slot);
+            self.insert(key, slot);
         }
     }
 
-    fn file(&mut self) -> Result<&mut File> {
-        self.file
-            .as_mut()
-            .ok_or_else(|| Error::other("the world file is closed"))
+    fn insert(&mut self, key: Key, slot: Slot) {
+        self.remove(key);
+        self.used += slot.size();
+        self.slots.insert(key, slot);
     }
 
-    fn bytes(&mut self, slot: &Slot) -> Result<Vec<u8>> {
-        let file = self.file()?;
-        file.seek(SeekFrom::Start(slot.at))?;
-        let mut bytes = vec![0; slot.head.len as usize];
-        file.read_exact(&mut bytes)?;
-        Ok(bytes)
+    fn remove(&mut self, key: Key) {
+        if let Some(old) = self.slots.remove(&key) {
+            self.used -= old.size();
+        }
     }
 
     // Writes a record at the end and gives the place of its data.
@@ -319,9 +494,7 @@ impl State {
         let mut record = Vec::with_capacity(HEAD + data.len());
         record.extend_from_slice(&head.write());
         record.extend_from_slice(data);
-        let file = self.file()?;
-        file.seek(SeekFrom::Start(at))?;
-        file.write_all(&record)?;
+        write_at(&self.file, &record, at)?;
         self.end = at + record.len() as u64;
         self.loose = head.layer != CHECKPOINT;
         Ok(at + HEAD as u64)
@@ -329,41 +502,11 @@ impl State {
 
     fn sync(&mut self) -> Result<()> {
         if self.loose {
-            self.file()?.sync_data()?;
+            self.file.sync_data()?;
             self.append(Head::checkpoint(), &[])?;
+            self.synced = self.end;
         }
         Ok(())
-    }
-
-    // Writes the file again without old data when that is most of it.
-    fn pack(&mut self, path: &Path) -> Result<()> {
-        let live = |s: &Slot| HEAD as u64 + u64::from(s.head.len);
-        let used: u64 = self.slots.values().map(live).sum();
-        if self.end < used * 2 + SLACK {
-            return Ok(());
-        }
-        let part = beside(path, ".part");
-        let done = self.copy_to(&part);
-        self.file = None;
-        let done = done.and_then(|()| fs::rename(&part, path));
-        if done.is_err() {
-            let _ = fs::remove_file(&part);
-        }
-        done
-    }
-
-    fn copy_to(&mut self, part: &Path) -> Result<()> {
-        let mut slots: Vec<Slot> = self.slots.values().copied().collect();
-        slots.sort_unstable_by_key(|s| s.at);
-        let mut out = std::io::BufWriter::new(File::create(part)?);
-        out.write_all(&START)?;
-        for slot in slots {
-            let bytes = self.bytes(&slot)?;
-            out.write_all(&slot.head.write())?;
-            out.write_all(&bytes)?;
-        }
-        out.write_all(&Head::checkpoint().write())?;
-        out.into_inner().map_err(|e| e.into_error())?.sync_all()
     }
 }
 
@@ -374,51 +517,54 @@ fn damaged() -> Error {
     )
 }
 
+fn size_of(n: usize) -> Result<u32> {
+    let size = u32::try_from(n).ok().filter(|n| *n <= LARGEST);
+    size.ok_or_else(|| Error::new(ErrorKind::InvalidInput, "the chunk is too large"))
+}
+
 fn head_of(key: Key, raw: &[u8], bytes: &[u8]) -> Result<Head> {
-    let size = |n: usize| u32::try_from(n).ok().filter(|n| *n <= LARGEST);
-    let large = || Error::new(ErrorKind::InvalidInput, "the chunk is too large");
     Ok(Head {
         layer: key.0,
         x: key.1,
         z: key.2,
-        len: size(bytes.len()).ok_or_else(large)?,
-        raw: size(raw.len()).ok_or_else(large)?,
+        len: size_of(bytes.len())?,
+        raw: size_of(raw.len())?,
         sum: crc32fast::hash(bytes),
     })
 }
 
-fn beside(path: &Path, ending: &str) -> PathBuf {
-    let mut name = OsString::from(path.file_name().unwrap_or_default());
-    name.push(ending);
-    path.with_file_name(name)
-}
-
-// Opens a file so that no other server changes it.
-fn locked(path: &Path, mode: Mode) -> Result<File> {
-    let saved = mode == Mode::Saved;
-    let file = OpenOptions::new().read(true).write(saved).open(path)?;
-    let since = Instant::now();
-    loop {
-        let lock = if saved {
-            file.try_lock()
-        } else {
-            file.try_lock_shared()
-        };
-        match lock {
-            Ok(()) => return Ok(file),
-            Err(TryLockError::Error(e)) => return Err(e),
-            Err(TryLockError::WouldBlock) if since.elapsed() > PATIENCE => {
-                return Err(Error::other("another server uses the world file"));
-            }
-            Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(20)),
+// Files in a row, each as a path and its data with their lengths in front.
+fn listed(files: &BTreeMap<String, Vec<u8>>) -> Result<Vec<u8>> {
+    let mut out = Vec::new();
+    for (path, data) in files {
+        for bytes in [path.as_bytes(), data] {
+            out.extend_from_slice(&size_of(bytes.len())?.to_le_bytes());
+            out.extend_from_slice(bytes);
         }
     }
+    Ok(out)
+}
+
+fn unlist(mut bytes: &[u8]) -> Option<BTreeMap<String, Vec<u8>>> {
+    let mut files = BTreeMap::new();
+    while !bytes.is_empty() {
+        let path = String::from_utf8(one_of(&mut bytes)?.to_vec()).ok()?;
+        files.insert(path, one_of(&mut bytes)?.to_vec());
+    }
+    Some(files)
+}
+
+fn one_of<'a>(bytes: &mut &'a [u8]) -> Option<&'a [u8]> {
+    let (len, rest) = bytes.split_first_chunk::<4>()?;
+    let (data, rest) = rest.split_at_checked(u32::from_le_bytes(*len) as usize)?;
+    *bytes = rest;
+    Some(data)
 }
 
 // Keeps what a crash left unfinished before it is cut off.
-fn keep_rest(path: &Path, file: &mut File, from: u64) -> Result<()> {
+fn keep_rest(path: &Path, mut file: &File, from: u64) -> Result<()> {
     file.seek(SeekFrom::Start(from))?;
     let mut kept = File::create(beside(path, ".damaged"))?;
-    std::io::copy(file, &mut kept)?;
+    std::io::copy(&mut file, &mut kept)?;
     kept.sync_all()
 }

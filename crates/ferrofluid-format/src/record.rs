@@ -1,7 +1,9 @@
 // The bytes in front of every entry of a world file.
 
 /// The first bytes of a world file with the format version behind them.
-pub(crate) const START: [u8; 10] = *b"FERROFLD\x01\x00";
+pub(crate) const MAGIC: [u8; 10] = *b"FERROFLD\x01\x00";
+/// Bytes in front of the first record. The last eight name the file until it is packed again.
+pub(crate) const START: usize = 18;
 /// Bytes a record takes in front of its data.
 pub(crate) const HEAD: usize = 25;
 /// The layer number of a record that says everything before it reached the disk.

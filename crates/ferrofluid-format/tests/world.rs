@@ -1,9 +1,12 @@
 // World files on a real disk.
 
 use ferrofluid_format::{Layer, Mode, WorldFile};
+use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
 
 // A new empty world file.
 fn fresh(name: &str) -> PathBuf {
@@ -107,10 +110,14 @@ fn a_file_of_old_data_shrinks_and_a_foreign_file_stays() {
     }
     world.write(Layer::Poi, 9, 9, Some(b"bed")).unwrap();
     let full = fs::metadata(&path).unwrap().len();
-    drop(world);
+    world.sync().unwrap();
     let small = fs::metadata(&path).unwrap().len();
     assert!(small * 10 < full, "{small} of {full}");
+    world.write(Layer::Chunks, 3, 3, Some(b"next")).unwrap();
+    assert!(world.read(Layer::Chunks, 0, 0).unwrap().unwrap() == noise(39, 100_000));
+    drop(world);
     let world = WorldFile::open(&path, Mode::Saved).unwrap();
+    assert!(world.contains(Layer::Chunks, 3, 3));
     let kept = world.read(Layer::Chunks, 0, 0).unwrap().unwrap();
     assert!(kept == noise(39, 100_000));
     assert!(world.contains(Layer::Poi, 9, 9));
@@ -122,4 +129,91 @@ fn a_file_of_old_data_shrinks_and_a_foreign_file_stays() {
         .unwrap();
     assert!(WorldFile::open(&other, Mode::Saved).is_err());
     assert_eq!(fs::read(&other).unwrap(), b"my own notes");
+}
+
+#[test]
+fn a_copy_follows_with_the_missing_bytes_alone() {
+    let path = fresh("copy");
+    let world = WorldFile::open(&path, Mode::Saved).unwrap();
+    let mut copy = Vec::new();
+    let mut mark = None;
+    let mut wholes = 0;
+    for round in 0..60 {
+        let data = noise(round, 50_000);
+        let at = round as i32 % 3;
+        world.write(Layer::Chunks, at, 0, Some(&data)).unwrap();
+        world.sync().unwrap();
+        let mut missing = world.missing(mark).unwrap().unwrap();
+        if missing.whole {
+            copy.clear();
+            wholes += 1;
+        }
+        missing.read_to_end(&mut copy).unwrap();
+        mark = Some(missing.mark);
+        assert!(world.missing(mark).unwrap().is_none());
+    }
+    let files = BTreeMap::from([
+        ("data/rules.dat".to_owned(), vec![1, 2]),
+        ("b".into(), vec![]),
+    ]);
+    world.set_files(&files).unwrap();
+    world.sync().unwrap();
+    world
+        .missing(mark)
+        .unwrap()
+        .unwrap()
+        .read_to_end(&mut copy)
+        .unwrap();
+    assert!((2..10).contains(&wholes), "{wholes}");
+    let other = path.with_file_name("other.ferro");
+    fs::write(&other, copy).unwrap();
+    let other = WorldFile::open(&other, Mode::Template).unwrap();
+    assert_eq!(other.files().unwrap(), files);
+    for at in 0..3 {
+        let read = |w: &WorldFile| w.read(Layer::Chunks, at, 0).unwrap().unwrap();
+        assert!(read(&other) == read(&world));
+    }
+}
+
+#[test]
+fn saving_goes_on_while_the_file_is_packed() {
+    let path = fresh("busy");
+    let world = WorldFile::open(&path, Mode::Saved).unwrap();
+    let stop = AtomicBool::new(false);
+    thread::scope(|s| {
+        s.spawn(|| {
+            while !stop.load(Ordering::Relaxed) {
+                world.sync().unwrap();
+            }
+        });
+        let savers: Vec<_> = (0..4)
+            .map(|x| {
+                let world = &world;
+                s.spawn(move || {
+                    for round in 0..150 {
+                        let data = noise(x as u32 * 1000 + round, 20_000);
+                        world.write(Layer::Chunks, x, 0, Some(&data)).unwrap();
+                        world
+                            .write(Layer::Entities, x, round as i32, Some(b"cow"))
+                            .unwrap();
+                        world.write(Layer::Entities, x, round as i32, None).unwrap();
+                        let back = world.read(Layer::Chunks, x, 0).unwrap().unwrap();
+                        assert!(back == data);
+                    }
+                })
+            })
+            .collect();
+        for saver in savers {
+            saver.join().unwrap();
+        }
+        stop.store(true, Ordering::Relaxed);
+    });
+    drop(world);
+    assert!(fs::metadata(&path).unwrap().len() < 3 * 1024 * 1024);
+    let world = WorldFile::open(&path, Mode::Saved).unwrap();
+    for x in 0..4 {
+        let last = noise(x as u32 * 1000 + 149, 20_000);
+        assert!(world.read(Layer::Chunks, x, 0).unwrap().unwrap() == last);
+    }
+    assert!(world.list(Layer::Entities).is_empty());
 }
