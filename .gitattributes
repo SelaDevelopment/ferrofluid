@@ -2,3 +2,4 @@
 # Patches have to stay byte for byte
 *.patch -text
 Cargo.lock linguist-generated=true
+*.slime binary

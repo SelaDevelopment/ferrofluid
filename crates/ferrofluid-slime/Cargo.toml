@@ -1,0 +1,11 @@
+[package]
+name = "ferrofluid-slime"
+description = "Reads the slime files of Advanced Slime Paper and the plugins before it."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[dependencies]
+zstd.workspace = true
