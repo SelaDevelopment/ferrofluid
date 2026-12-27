@@ -1,0 +1,55 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Rishon <33988129+Rishon@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 20:40:18 +0200
+Subject: [PATCH] Let Rust plugins use a world as soon as it loads
+
+
+diff --git a/crates/magnetite/src/ferro.rs b/crates/magnetite/src/ferro.rs
+index fd9bc1684e2d475d244db6e19ce9f0375f1f7e4c..1e06022c4a28ea5ecf71cf54d7a6f7528f264835 100644
+--- a/crates/magnetite/src/ferro.rs
++++ b/crates/magnetite/src/ferro.rs
+@@ -232,6 +232,8 @@ fn open(ferro: &Ferro, game: &mut Game, world: &str) -> Result<Answer, String> {
+     match made {
+         Ok(made) => {
+             ferro.java.lock().changed = true;
++            // Rust plugins look the world up as soon as they get the answer.
++            game.host.worlds_loaded.set(&game.loaded_dims());
+             Ok(Answer::World(made.id))
+         }
+         Err(e) => {
+@@ -421,7 +423,7 @@ fn told(ask: &Ask, answer: Answer) -> String {
+         Ask::List => String::new(),
+         Ask::Load { world } => format!("Loaded {world}"),
+         Ask::Instance { template, world } => format!("Loaded {world} as a copy of {template}"),
+-        Ask::Unload { world } | Ask::Settle { world } => format!("Unloaded and stored {world}"),
++        Ask::Unload { world } | Ask::Settle { world } => format!("Unloaded {world}"),
+         Ask::Copy { from, to } => format!("Copied {from} to {to}"),
+         Ask::Delete { world } => format!("Deleted {world}"),
+         Ask::Import { world, .. } => format!("Imported {world}"),
+diff --git a/crates/magnetite/src/ferro_tests.rs b/crates/magnetite/src/ferro_tests.rs
+index 384ce6f5d6b4b3da94e2fb0f7b2a8f2594d5aca7..fb6d92de3dceb589f9ff6c12b227d234fbece315 100644
+--- a/crates/magnetite/src/ferro_tests.rs
++++ b/crates/magnetite/src/ferro_tests.rs
+@@ -57,12 +57,19 @@ fn plugin_instance(s: &mut TestServer, template: &str, world: &str) -> u8 {
+     let server = s.game.native.api();
+     let worlds = Ferrofluid::find(&*server).expect("this is Ferrofluid");
+     let (to, got) = channel();
+-    worlds.instance(template, world, move |id| to.send(id).unwrap());
++    let api = server.clone();
++    let done = move |id: magnetite_api::Result<WorldId>| {
++        let found = id.as_ref().is_ok_and(|id| api.world(*id).is_some());
++        to.send((id, found)).unwrap();
++    };
++    worlds.instance(template, world, done);
+     let since = Instant::now();
+     loop {
+         s.game.run_errands();
+-        if let Ok(id) = got.try_recv() {
+-            return id.unwrap().raw() as u8;
++        if let Ok((id, found)) = got.try_recv() {
++            let id = id.unwrap();
++            assert!(found, "the callback cannot use the world");
++            return id.raw() as u8;
+         }
+         assert!(since.elapsed() < Duration::from_secs(60));
+         std::thread::sleep(Duration::from_millis(5));
